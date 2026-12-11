@@ -488,6 +488,7 @@
     var a = b.action || {};
     if (b.badge === false) return 0;
     if (a.type === 'chrome' && /mail\.google\.com/.test(a.url || '')) return badges.__gmail || 0;
+    if (b.page === 'notion' && a.type === 'page') return badges.__notion || 0;
     var app = a.app || (b.icon && b.icon.app);
     var dock = badges.__dock || {};
     if (app && dock[app]) { var n = parseInt(dock[app], 10); return isNaN(n) ? '•' : n; }

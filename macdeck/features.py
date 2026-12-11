@@ -1,6 +1,6 @@
 """Paginile dedicate și funcțiile „live” ale deck-ului (etapele 3–6):
 Spotify, Google Meet, Activity Monitor, Claude, Screaming Frog, MeetGeek, prompt vocal,
-snippets, Pomodoro, analiză SEO, ieșire audio, ferestre, următorul meeting, insigne,
+snippets, Pomodoro, analiză SEO, ieșire audio, ferestre, Notion weekly, următorul meeting, insigne,
 Focus, microfon, profiluri."""
 import datetime as dt
 import json
@@ -12,7 +12,7 @@ import threading
 import time
 from urllib.parse import quote, urlsplit
 
-from . import chrome, ics, uiauto
+from . import chrome, ics, notion, uiauto
 from .monitor import MONITOR
 from .system import SCRIPTS, SIM, log_sim, osa, osa_file, run
 
@@ -112,6 +112,7 @@ class Features:
         self._ics_fetched = 0
         self._mg_cache = (0, None)
         self._sim_front = None
+        self.notion = notion.Weekly(lambda: self.page_cfg("notion"))
 
     # ---------------------------------------------------------------- utilitare
     def cfg(self):
@@ -234,6 +235,7 @@ class Features:
                 self._update_badges()
             except Exception:
                 pass
+            self._update_notion()
             self.read_mic()
             if n % 6 == 1:
                 try:
@@ -310,6 +312,18 @@ class Features:
         badges = dict(self.live.get("badges") or {})
         badges["__dock"] = dock
         self.set_live(badges=badges)
+
+    def _update_notion(self):
+        """Notion weekly: ține lista la zi și numărul de task-uri de făcut (insigna de pe buton)."""
+        try:
+            self.notion.tick()
+            n = self.notion.badge()
+        except Exception:
+            return
+        if (self.live.get("badges") or {}).get("__notion") != n:
+            badges = dict(self.live.get("badges") or {})
+            badges["__notion"] = n
+            self.set_live(badges=badges)
 
     # ---------------------------------------------------------------- calendar
     def _update_meeting(self):
@@ -641,6 +655,8 @@ class Features:
             return self.audio_view()
         if pid == "windows":
             return {}
+        if pid == "notion":
+            return self.notion.view()
         return {}
 
     # ---------------------------------------------------------------- pagini: comenzi
@@ -731,6 +747,15 @@ class Features:
             return self.audio_set(b.get("name"))
         if pid == "windows":
             return self.window(cmd)
+        if pid == "notion":
+            def open_url(url):
+                if SIM:
+                    log_sim("notion", url)
+                else:
+                    chrome.open_url(url, new_tab=True)
+            msg = self.notion.cmd(b, open_url)
+            self._update_notion()
+            return msg
         if pid == "numpad" and cmd == "key":
             keys = b.get("keys") or [b.get("key")]
             codes = [NUMPAD_CODES[k] for k in keys if k in NUMPAD_CODES]

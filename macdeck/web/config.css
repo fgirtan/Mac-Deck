@@ -51,7 +51,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; pa
 .setname { display: flex; flex-direction: row; align-items: center; gap: 8px; color: var(--dim); white-space: nowrap; }
 .setname input { width: 260px; }
 
-input[type=text], input[type=number], input[type=url], input[type=email], input:not([type]), select, textarea {
+input[type=text], input[type=password], input[type=number], input[type=url], input[type=email], input:not([type]), select, textarea {
   background: var(--panel2); border: 1px solid var(--line2); border-radius: 9px; padding: 7px 10px; outline: none; width: 100%; }
 input:focus, select:focus, textarea:focus { border-color: var(--green-dim); box-shadow: 0 0 0 3px rgba(48,209,88,.12); }
 textarea { min-height: 90px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
@@ -155,3 +155,11 @@ table.dump td:first-child { color: var(--dim); font-family: ui-monospace, Menlo,
 .phone-info code { background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 9px; font-size: 13px; user-select: all; word-break: break-all; }
 .phone-info .code { font-size: 28px; letter-spacing: 6px; color: var(--green); font-weight: 700; }
 .phone-info .auto { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+
+/* Notion weekly */
+.nw-steps { padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.nw-tok { align-items: center; }
+.nw-tokb { display: flex; gap: 6px; }
+.nw-out p { margin: 0; }
+.nw-good { color: var(--green); font-weight: 600; }
+.nw-bad { color: var(--red); }

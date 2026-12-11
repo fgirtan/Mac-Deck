@@ -422,6 +422,20 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(404, {"error": "not found"})
 
 
+    def _admin_notion(self, body):
+        """Token-ul Notion (salvat doar pe Mac, separat de config.json) și verificarea conexiunii."""
+        from . import notion
+        if "token" in body:
+            notion.save_token(body.get("token"))
+            DECK.features.notion.reset()
+        out = {"ok": True, "has_token": bool(notion.load_token())}
+        if body.get("test"):
+            try:
+                out["info"] = DECK.features.notion.test()
+            except Exception as e:
+                out.update(ok=False, msg=str(e))
+        return out
+
     def _admin(self, path, body):
         try:
             if path == "/api/admin/config":
@@ -447,6 +461,8 @@ class Handler(BaseHTTPRequestHandler):
                     info.update(autostart=autostart.installed(), python=autostart.real_python(),
                                 app=os.path.exists(macapp.APP))
                 return self._json(200, {"ok": True, "info": info})
+            if path == "/api/admin/notion":
+                return self._json(200, self._admin_notion(body))
             if path == "/api/admin/update":
                 from . import macapp
                 macapp.run_update()

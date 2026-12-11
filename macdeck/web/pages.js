@@ -414,5 +414,95 @@
     return { el: h('div', { class: 'pg np-wrap' }, [h('div', { class: 'np-top' }, [shown, note]), grid]), poll: 0, update: function () {} };
   };
 
+  // ---------------------------------------------------------------- Notion weekly
+  // Lista de task-uri din Notion. Tap = Done în Notion; tap din nou = înapoi la statusul de dinainte.
+  // Apăsare lungă = deschide task-ul în Chrome, pe Mac.
+  P.notion = function (ctx) {
+    var sig = '', pending = {}, before = {};
+    var title = h('div', { class: 'nw-title', text: 'Notion' });
+    var status = h('div', { class: 'nw-status', text: '' });
+    var reload = pbtn(ctx, 'small', glyph('reset'), function () {
+      reload.classList.add('spin');
+      run(ctx, { cmd: 'refresh' }, function () { reload.classList.remove('spin'); sig = ''; });
+    });
+    var err = h('div', { class: 'perr hidden' });
+    var list = h('div', { class: 'nw-list scroll' });
+    var el = h('div', { class: 'pg nw' }, [
+      h('div', { class: 'nw-bar' }, [h('div', { class: 'nw-head' }, [title, status]), reload]), err, list,
+    ]);
+    function ago(sec) { return sec < 10 ? 'acum' : sec < 60 ? 'acum ' + sec + ' s' : 'acum ' + Math.round(sec / 60) + ' min'; }
+
+    function paint(row, it) {
+      row.classList.toggle('done', !!it.done);
+      var chip = row.querySelector('.nw-st');
+      if (chip && it.status) { chip.textContent = it.status.name; chip.className = 'nw-st c-' + (it.done ? 'green' : it.status.color); }
+    }
+    function itemEl(it) {
+      var meta = [];
+      if (it.status) meta.push(h('span', { class: 'nw-st c-' + it.status.color, text: it.status.name }));
+      if (it.due_label) meta.push(h('span', { class: 'nw-due' + (it.overdue && !it.done ? ' late' : '') + (it.today ? ' now' : ''), text: it.due_label }));
+      if (it.note) meta.push(h('span', { class: 'nw-note', text: it.note }));
+      var row = h('button', { class: 'nw-it' }, [
+        h('i', { class: 'nw-cb' }),
+        h('span', { class: 'nw-t' }, [h('span', { class: 'nw-tt', text: it.title }), meta.length ? h('small', {}, meta) : null]),
+      ]);
+      paint(row, it);
+      ctx.press(row, function () {
+        if (pending[it.id]) return;
+        ctx.feedback();
+        var want = !it.done, body = { cmd: 'toggle', id: it.id, kind: it.kind, done: want };
+        if (want && it.status) before[it.id] = it.status.name;      // ca să-l putem readuce la „In progress” etc.
+        if (!want && before[it.id]) body.restore = before[it.id];
+        var old = { done: it.done, status: it.status };
+        it.done = want;
+        if (it.status) it.status = { name: want ? 'Done' : (before[it.id] || '…'), color: it.status.color };
+        pending[it.id] = 1; paint(row, it);
+        ctx.call(body).then(function (r) {
+          delete pending[it.id];
+          if (!r.ok) { it.done = old.done; it.status = old.status; paint(row, it); ctx.toast(r.msg || 'Nu s-a salvat în Notion', true); }
+          else if (r.msg) ctx.toast(r.msg);
+          sig = ''; setTimeout(ctx.refresh, 1200);
+        }).catch(function () { delete pending[it.id]; it.done = old.done; it.status = old.status; paint(row, it); ctx.toast('Mac-ul nu răspunde', true); });
+      }, it.url ? function () { ctx.feedback(); run(ctx, { cmd: 'open', url: it.url }); } : null);
+      return row;
+    }
+    function draw(s) {
+      var top = list.scrollTop;
+      list.innerHTML = '';
+      var any = false;
+      (s.sections || []).forEach(function (sec) {
+        if (sec.title) list.appendChild(h('div', { class: 'nw-sec', text: sec.title }));
+        sec.items.forEach(function (it) { any = true; list.appendChild(itemEl(it)); });
+      });
+      if (!any) list.appendChild(h('div', { class: 'nw-msg', text: 'Niciun task. 🎉' }));
+      list.scrollTop = top;
+    }
+    function message(txt) { list.innerHTML = ''; list.appendChild(h('div', { class: 'nw-msg', text: txt })); sig = ''; }
+
+    return {
+      el: el, poll: 4000,
+      update: function (s) {
+        err.classList.toggle('hidden', !s.error); err.textContent = s.error || '';
+        if (s.setup) {
+          title.textContent = 'Notion'; status.textContent = '';
+          return message(s.setup === 'token'
+            ? 'Lipsește token-ul Notion. Pe Mac, deschide configuratorul → Pagini și liste → Notion weekly și lipește token-ul integrării.'
+            : 'Lipsește numele bazei de date. Pe Mac, deschide configuratorul → Pagini și liste → Notion weekly.');
+        }
+        if (!s.sections) {
+          status.textContent = s.loading ? 'se încarcă din Notion…' : '';
+          if (!s.error) message('Se încarcă task-urile din Notion…'); else { list.innerHTML = ''; sig = ''; }
+          return;
+        }
+        title.textContent = s.title || 'Notion';
+        status.textContent = s.open + ' de făcut' + (s.total ? ' din ' + s.total : '') + ' · ' +
+          (s.loading ? 'se actualizează…' : 'actualizat ' + ago(s.age || 0));
+        var nsig = JSON.stringify(s.sections);
+        if (nsig === sig || Object.keys(pending).length) return;
+        sig = nsig; draw(s);
+      },
+    };
+  };
+
   window.DeckPages = P;
 })();

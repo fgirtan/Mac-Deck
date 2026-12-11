@@ -769,8 +769,87 @@
   function pg(id) { cfg.pages[id] = cfg.pages[id] || { title: id }; return cfg.pages[id]; }
   function arrOf(obj, key) { if (!Array.isArray(obj[key])) obj[key] = []; return obj[key]; }
 
+  function notionCard() {
+    var nc = pg('notion');
+    nc.props = nc.props || {};
+    function api(body) {
+      return fetch('/api/admin/notion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+        .then(function (r) { return r.json(); });
+    }
+    function checkOn(label, key) {   // bife cu valoarea implicită „da”
+      var c = h('input', { type: 'checkbox' }); c.checked = nc[key] !== false;
+      c.addEventListener('change', function () { nc[key] = c.checked; changed(false); });
+      return h('label', { class: 'check' }, [c, label]);
+    }
+    var tokState = h('span', { class: 'muted', text: '…' });
+    var tok = h('input', { type: 'password', placeholder: 'ntn_…', autocomplete: 'off' });
+    function showTok(has) {
+      tokState.textContent = has ? '✓ Token salvat pe Mac' : 'Niciun token salvat';
+      tokState.style.color = has ? 'var(--green)' : '';
+    }
+    var saveTok = h('button', { class: 'btn primary small', type: 'button', text: 'Salvează token-ul', onclick: function () {
+      if (!tok.value.trim()) return toast('Lipește întâi token-ul', true);
+      api({ token: tok.value.trim() }).then(function (r) { tok.value = ''; showTok(r.has_token); toast('Token salvat pe Mac'); verify(); });
+    } });
+    var delTok = h('button', { class: 'btn small danger', type: 'button', text: 'Șterge', onclick: function () {
+      if (confirm('Ștergi token-ul Notion de pe Mac?')) api({ token: '' }).then(function (r) { showTok(r.has_token); out.innerHTML = ''; });
+    } });
+    var out = h('div', { class: 'nw-out' });
+    var propsBox = h('div', {});
+    function propSelect(label, key, types, info) {
+      var names = Object.keys(info.props || {}).filter(function (n) { return types.indexOf(info.props[n]) !== -1; });
+      var auto = (info.detected || {})[key];
+      var opts = [['', 'Automat' + (auto ? ' (' + auto + ')' : ' (niciuna)')]].concat(names.map(function (n) { return [n, n]; }));
+      if (key !== 'done') opts.push(['-', 'Nu afișa']);
+      return field(label, selectInput(opts, nc.props[key] || '', function (x) {
+        if (x) nc.props[key] = x; else delete nc.props[key];
+        changed(false); setTimeout(verify, 900);
+      }));
+    }
+    function verify() {
+      out.innerHTML = '<p class="muted">Verific conexiunea cu Notion…</p>';
+      api({ test: true }).then(function (r) {
+        showTok(r.has_token);
+        propsBox.innerHTML = '';
+        if (!r.ok) { out.innerHTML = ''; out.appendChild(h('p', { class: 'nw-bad', text: r.msg })); return; }
+        var i = r.info, kind = i.kind === 'db' ? 'Bază de date' : 'Pagină cu checkbox-uri';
+        var lines = ['✓ ' + kind + ': „' + (i.title || 'fără titlu') + '” · ' + i.total + ' task-uri, ' + i.open + ' de făcut'];
+        if (i.kind === 'db') lines.push(i.detected && i.detected.done
+          ? 'Tap pe telefon pune „' + i.detected.done + '” pe „' + (i.done_value || 'Done') + '”.'
+          : 'Nu am găsit o proprietate Status sau checkbox: task-urile se văd, dar nu se pot bifa. Alege-o mai jos.');
+        if (i.sample && i.sample.length) lines.push('Primele: ' + i.sample.join(' · '));
+        out.innerHTML = '';
+        lines.forEach(function (l, k) { out.appendChild(h('p', { class: k ? 'note' : 'nw-good', text: l })); });
+        if (i.props) {
+          propsBox.appendChild(h('div', { class: 'row2' }, [
+            propSelect('Status / bifă („Done”)', 'done', ['status', 'checkbox', 'select'], i),
+            propSelect('Dată afișată', 'date', ['date'], i),
+          ]));
+          propsBox.appendChild(propSelect('Text afișat sub task (opțional)', 'note', ['rich_text'], i));
+        }
+      }).catch(function () { out.innerHTML = '<p class="nw-bad">Serverul nu răspunde.</p>'; });
+    }
+    api({}).then(function (r) { showTok(r.has_token); if (r.has_token && nc.source) verify(); });
+    return card('Notion weekly', 'Lista de task-uri dintr-o bază de date Notion (implicit „Săptămânal”), pe telefon, actualizată la câteva secunde. Tap pe un task îl face Done în Notion; tap din nou îl readuce la statusul de dinainte. Apăsare lungă îl deschide în Chrome, pe Mac. Pe buton apare câte task-uri mai ai de făcut.', [
+      h('ol', { class: 'note nw-steps' }, [
+        h('li', { text: 'Token: notion.so/profile/integrations → integrarea ta (sau New integration, tip Internal) → „Internal Integration Secret” (începe cu ntn_). La Capabilities bifează Read content și Update content.' }),
+        h('li', { text: 'În Notion, deschide baza de date „Săptămânal” → ••• (dreapta sus) → Connections → adaugă integrarea. Fără pasul ăsta, Notion răspunde că nu găsește baza de date.' }),
+      ]),
+      field('Token integrare', h('div', { class: 'row2 nw-tok' }, [tok, h('div', { class: 'nw-tokb' }, [saveTok, delTok])]),
+        'Se salvează doar pe acest Mac (~/.macdeck/notion.json), separat de configurație. Nu ajunge pe telefon și nici pe GitHub.'),
+      tokState,
+      field('Numele bazei de date sau link-ul ei', textInput(nc, 'source', { placeholder: 'Săptămânal', onchange: function () { clearTimeout(window.__nwT); window.__nwT = setTimeout(verify, 1200); } }),
+        'Deck-ul o caută după nume. Dacă găsește alta cu același nume, pune link-ul (în Notion: ••• → Copy link). Merge și o pagină cu checkbox-uri.'),
+      h('button', { class: 'btn', type: 'button', text: '▶ Verifică conexiunea', onclick: verify }),
+      out, propsBox,
+      checkOn('Arată și task-urile Done (tăiate, la final)', 'show_done'),
+      field('Recitește din Notion la fiecare (secunde)', textInput(nc, 'refresh', { type: 'number', placeholder: '10' }), 'Cât timp lista e deschisă pe telefon. Minimum 5.'),
+    ]);
+  }
+
   function renderLists() {
     var v = $('view-lists'); v.innerHTML = '';
+    v.appendChild(notionCard());
     var cl = pg('claude');
     v.appendChild(card('Claude: Pinned', 'Numele exacte ale elementelor din Claude. Opțional, un prompt trimis automat după deschidere (apăsarea lungă pe telefon deschide fără prompt).',
       [listEditor(arrOf(cl, 'pinned'), [{ key: 'name', label: 'Nume' }, { key: 'prompt', label: 'Prompt (opțional)', type: 'multiline', optional: true }], { name: '' }, 'name')]));

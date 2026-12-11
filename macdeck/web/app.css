@@ -262,3 +262,36 @@ body.offline #sets, body.offline #sliders { opacity: .4; filter: grayscale(.6); 
 .np-k.tall2 { grid-row: span 1; }
 .np-k.wide { grid-column: span 2; }
 @media (orientation: portrait) { .np-note { display: none; } .np-k { font-size: 26px; } }
+
+/* ================= Notion weekly ================= */
+.nw { gap: 6px; }
+.nw-bar { display: flex; gap: 6px; align-items: center; }
+.nw-bar .pb.small { min-height: 38px; min-width: 44px; }
+.nw-bar .pb.spin .g { animation: nwspin .8s linear infinite; }
+@keyframes nwspin { to { transform: rotate(360deg); } }
+.nw-head { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 4px; }
+.nw-title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nw-status { font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nw-list { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); grid-auto-rows: max-content; align-content: start; gap: 6px;
+  padding-bottom: 8px; touch-action: pan-y; }
+.nw-sec { grid-column: 1 / -1; color: var(--green); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; padding: 6px 2px 0; }
+.nw-it { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; padding: 9px 10px; min-height: 50px;
+  background: var(--key); border: 1px solid var(--line); border-radius: 14px; color: var(--text); font: inherit; touch-action: pan-y; }
+.nw-it.down { background: var(--key-hi); transform: scale(.98); }
+.nw-cb { flex: none; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--green-dim); position: relative; }
+.nw-it.done { opacity: .55; }
+.nw-it.done .nw-cb { background: var(--green); border-color: var(--green); }
+.nw-it.done .nw-cb::after { content: ''; position: absolute; left: 6px; top: 2px; width: 5px; height: 10px; border: solid #000; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.nw-t { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.nw-tt { font-size: 13.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.nw-it.done .nw-tt { text-decoration: line-through; color: var(--dim); }
+.nw-t small { font-size: 11px; color: var(--dim); display: flex; gap: 6px; align-items: center; min-width: 0; }
+.nw-st { flex: none; font-size: 10.5px; padding: 1px 7px; border-radius: 6px; background: #2a2a2a; color: var(--text); white-space: nowrap; }
+.nw-st.c-blue { background: #143a5e; } .nw-st.c-green { background: #17532c; } .nw-st.c-red { background: #5a1f1b; }
+.nw-st.c-orange { background: #5a3714; } .nw-st.c-yellow { background: #57501a; } .nw-st.c-purple { background: #3e2559; }
+.nw-st.c-pink { background: #5a2245; } .nw-st.c-brown { background: #4a3424; } .nw-st.c-gray, .nw-st.c-default { background: #2c2f2d; }
+.nw-due { flex: none; white-space: nowrap; }
+.nw-due.late { color: var(--red); }
+.nw-due.now { color: var(--green); }
+.nw-note { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-style: italic; }
+.nw-msg { grid-column: 1 / -1; margin: 30px auto; max-width: 460px; text-align: center; color: var(--dim); font-size: 14px; line-height: 1.45; padding: 0 16px; }

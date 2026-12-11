@@ -226,6 +226,7 @@ Comportamentul se poate opri din configurator → **Setări**, la nivel general,
 | **Ieșire audio** | lista dispozitivelor de ieșire; tap = comutare. |
 | **Ferestre** | fereastra din față: stânga, dreapta, sus, jos, tot ecranul, centru, alt monitor. |
 | **Num pad** | tastatură numerică pentru Mac: 0–9, + − × ÷ =, virgulă, Enter, ⌫, Tab, ← →, Esc. Trimite tastele numerice reale (recunoscute de Excel, Numbers, Sheets, Calculator) în aplicația din față; opțional, mereu către o aplicație anume. |
+| **Notion weekly** | lista de task-uri din baza de date Notion „Săptămânal”, cu Status, Due date și Comentarii, recitită la 10 secunde cât timp e deschisă. Tap pe un task = Status devine Done în Notion; tap din nou = revine la statusul de dinainte. Apăsare lungă = deschide task-ul în Chrome pe Mac. Pe buton: câte task-uri mai sunt de făcut. Vezi mai jos cum se leagă. |
 
 Pe grilă mai sunt:
 - **Următorul meeting**: titlul și minutele rămase; tap = intri în Meet.
@@ -233,6 +234,16 @@ Pe grilă mai sunt:
 - **Focus**, **Mic mute**, **Crawl site curent**, **Ține treaz**: cu starea afișată pe buton.
 - **Insigne** cu numărul de necitite: Gmail (din titlul tab-ului) și orice aplicație cu insignă în Dock (ex. Slack).
 - **Profiluri** (Birou / Acasă): seturile pot fi afișate doar în anumite profiluri, comutate automat după program sau manual.
+
+## Notion weekly: legarea cu Notion (o singură dată)
+
+1. **Token:** pe [notion.so/profile/integrations](https://www.notion.so/profile/integrations) deschide integrarea ta sau creează una (**New integration**, tip **Internal**). La **Capabilities** bifează **Read content** și **Update content**. Copiază **Internal Integration Secret** (începe cu `ntn_`).
+2. **Acces:** în Notion, deschide baza de date **Săptămânal** → **•••** (dreapta sus) → **Connections** → adaugă integrarea.
+3. **Configurator** → **Pagini și liste** → **Notion weekly**: lipește token-ul, apasă **Salvează token-ul**, apoi **Verifică conexiunea**. Trebuie să apară „✓ Bază de date: Săptămânal”.
+
+Token-ul se salvează doar pe Mac, în `~/.macdeck/notion.json`. Nu intră în `config.json` (care ajunge și pe telefon) și nici în acest repo. Butonul **Notion weekly** apare pe primul set cu un loc liber; îl poți muta din configurator.
+
+Notion nu poate anunța singur deck-ul când se schimbă ceva, așa că lista e recitită la fiecare 10 secunde cât timp e deschisă pe telefon (se poate schimba din configurator). Ce bifezi pe telefon ajunge în Notion imediat.
 
 ## Fișiere
 
@@ -250,8 +261,9 @@ macdeck/
   uiauto.py     clipboard, clicuri pe butoane după nume, diagnostic (Accessibility)
   monitor.py    datele pentru Activity Monitor
   ics.py        următorul meeting din Google Calendar (iCal)
+  notion.py     Notion weekly: lista de task-uri din Notion, bifare Done
   web/          aplicația pentru iPhone (index.html, app.js, pages.js) și configuratorul (config.html, config.js)
-~/.macdeck/     config.json, certificate, iconițe, telefoane asociate
+~/.macdeck/     config.json, certificate, iconițe, telefoane asociate, notion.json (token-ul Notion)
 ```
 
 Pentru testare pe alt sistem decât macOS: `MACDECK_SIM=1 python3 -m macdeck` (acțiunile sunt doar afișate).

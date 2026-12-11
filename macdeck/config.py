@@ -38,6 +38,8 @@ def _soon(id, label, glyph, phase, **kw):
 
 
 
+NOTION_TASKS_URL = "https://app.notion.com/p/020088990c49423d82f7f29c5b91ff3e?v=7a2f6b94707842d1ac572d3924844823"
+
 CLAUDE_PINNED = [
     "Raport zilnic echipă David", "Dashboard Tehnic", "Rapoarte scădere SEO Gets (78 clienți)",
     "Dashboard specialist cu 1-1-uri", "Planificare săptămânală workflow",
@@ -100,6 +102,13 @@ DEFAULT_PAGES = {
     "audio": {"title": "Ieșire audio"},
     "windows": {"title": "Ferestre"},
     "numpad": {"title": "Num pad", "send_to": ""},
+    "notion": {
+        "title": "Notion weekly",
+        "source": "Săptămânal",   # numele bazei de date din Notion (sau link-ul ei)
+        "props": {},
+        "show_done": True,
+        "refresh": 10,
+    },
 }
 
 DEFAULT_INTEGRATIONS = {
@@ -150,10 +159,12 @@ NEW_BUTTONS_SET2 = [
 
 NEW_WINDOWS = _page_btn("windows", "Ferestre", "layout", "windows")
 NEW_NUMPAD = _page_btn("numpad", "Num pad", "numpad", "numpad", auto_page=False)
+NEW_NOTION = {"id": "notion-weekly", "label": "Notion weekly", "icon": {"type": "url", "url": "https://www.notion.so"},
+              "action": {"type": "page"}, "page": "notion", "auto_page": False}
 
 
 DEFAULT_CONFIG = {
-    "version": 3,
+    "version": 4,
     "ui": {
         "columns": 5,
         "rows": 3,
@@ -197,9 +208,7 @@ DEFAULT_CONFIG = {
                 _chrome("dwf", "DWF", "https://app.dwf.ro/login", match="https://app.dwf.ro"),
                 _app("sfrog", "Screaming Frog", "Screaming Frog SEO Spider", page="sfrog"),
                 _app("meetgeek", "MeetGeek", "MeetGeek", page="meetgeek"),
-                _chrome("notion", "Notion",
-                        "https://app.notion.com/p/020088990c49423d82f7f29c5b91ff3e?v=7a2f6b94707842d1ac572d3924844823",
-                        match="020088990c49423d82f7f29c5b91ff3e"),
+                _chrome("notion", "Notion", NOTION_TASKS_URL, match="020088990c49423d82f7f29c5b91ff3e"),
             ],
         },
         {
@@ -229,6 +238,7 @@ DEFAULT_CONFIG = {
                 {"id": "caffeinate", "label": "Ține treaz", "icon": {"type": "glyph", "name": "coffee"},
                  "action": {"type": "caffeinate"}, "state": "caffeinate"},
                 NEW_NUMPAD,
+                NEW_NOTION,
             ],
         },
     ],
@@ -286,7 +296,35 @@ def migrate(data):
                     btns[slot] = copy.deepcopy(NEW_NUMPAD)
         data["version"] = 3
         changed = True
+    if data.get("version", 1) < 4:
+        data.setdefault("pages", {}).setdefault("notion", copy.deepcopy(DEFAULT_PAGES["notion"]))
+        _add_button(data, NEW_NOTION, prefer="notion")
+        data["version"] = 4
+        changed = True
     return changed
+
+
+def _add_button(data, button, prefer=None):
+    """Pune un buton nou în primul loc liber: întâi pe setul cu butonul `prefer`, apoi pe celelalte.
+    Dacă toate seturile sunt pline, îl pune pe un set nou."""
+    sets = data.get("sets") or []
+    if any(b and b.get("id") == button["id"] for s in sets for b in s.get("buttons", [])):
+        return
+    ui = data.get("ui") or {}
+    cols = ui.get("columns", 5) * ui.get("rows", 3)
+    order = sorted(range(len(sets)), key=lambda i: not any(
+        b and b.get("id") == prefer for b in sets[i].get("buttons", [])))
+    for i in order:
+        btns = sets[i].setdefault("buttons", [])
+        slot = next((j for j, b in enumerate(btns) if b is None), len(btns))
+        if slot < cols:
+            if slot == len(btns):
+                btns.append(copy.deepcopy(button))
+            else:
+                btns[slot] = copy.deepcopy(button)
+            return
+    sets.append({"name": "Notion", "buttons": [copy.deepcopy(button)]})
+    data["sets"] = sets
 
 
 class Config:
