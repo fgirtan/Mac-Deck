@@ -754,7 +754,8 @@ class Features:
                 else:
                     chrome.open_url(url, new_tab=True)
             msg = self.notion.cmd(b, open_url)
-            self._update_notion()
+            if cmd != "details":
+                self._update_notion()
             return msg
         if pid == "numpad" and cmd == "key":
             keys = b.get("keys") or [b.get("key")]

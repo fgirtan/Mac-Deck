@@ -415,10 +415,13 @@
   };
 
   // ---------------------------------------------------------------- Notion weekly
-  // Lista de task-uri din Notion. Tap = Done în Notion; tap din nou = înapoi la statusul de dinainte.
-  // Apăsare lungă = deschide task-ul în Chrome, pe Mac.
+  // Lista de task-uri din Notion:
+  //   tap pe cerc        = Done / înapoi la statusul de dinainte
+  //   tap pe task        = pop-up cu toate informațiile (proprietăți + conținutul paginii)
+  //   swipe spre stânga  = butoane de status (Not started, In progress, Done…)
+  //   apăsare lungă      = deschide task-ul în Chrome, pe Mac
   P.notion = function (ctx) {
-    var sig = '', pending = {}, before = {};
+    var sig = '', pending = {}, before = {}, last = null, openRow = null;
     var title = h('div', { class: 'nw-title', text: 'Notion' });
     var status = h('div', { class: 'nw-status', text: '' });
     var reload = pbtn(ctx, 'small', glyph('reset'), function () {
@@ -431,48 +434,215 @@
       h('div', { class: 'nw-bar' }, [h('div', { class: 'nw-head' }, [title, status]), reload]), err, list,
     ]);
     function ago(sec) { return sec < 10 ? 'acum' : sec < 60 ? 'acum ' + sec + ' s' : 'acum ' + Math.round(sec / 60) + ' min'; }
-
-    function paint(row, it) {
-      row.classList.toggle('done', !!it.done);
-      var chip = row.querySelector('.nw-st');
-      if (chip && it.status) { chip.textContent = it.status.name; chip.className = 'nw-st c-' + (it.done ? 'green' : it.status.color); }
+    function statuses() { return (last && last.statuses) || []; }
+    function colorOf(name) { var s = statuses().filter(function (x) { return x.name === name; })[0]; return s ? s.color : 'default'; }
+    function isDoneName(name) { var s = statuses().filter(function (x) { return x.name === name; })[0]; return !!(s && s.done); }
+    function findItem(id) {
+      var f = null;
+      ((last && last.sections) || []).forEach(function (sec) { sec.items.forEach(function (it) { if (it.id === id) f = it; }); });
+      return f;
     }
-    function itemEl(it) {
+
+    // ---------- modificări (optimist: telefonul se schimbă imediat, apoi confirmă Notion)
+    function after(r, undo) {
+      if (!r.ok) { undo(); ctx.toast(r.msg || 'Nu s-a salvat în Notion', true); }
+      else if (r.msg) ctx.toast(r.msg);
+      sig = ''; setTimeout(ctx.refresh, 1200);
+    }
+    function toggleDone(it, repaint) {
+      if (pending[it.id]) return;
+      var want = !it.done, body = { cmd: 'toggle', id: it.id, kind: it.kind, done: want };
+      if (want && it.status) before[it.id] = it.status.name;      // ca să-l putem readuce la „In progress” etc.
+      if (!want && before[it.id]) body.restore = before[it.id];
+      var old = { done: it.done, status: it.status };
+      it.done = want;
+      if (it.status) { var nm = want ? 'Done' : (before[it.id] || '…'); it.status = { name: nm, color: colorOf(nm) }; }
+      pending[it.id] = 1; repaint();
+      ctx.call(body).then(function (r) {
+        delete pending[it.id];
+        after(r, function () { it.done = old.done; it.status = old.status; repaint(); });
+      }).catch(function () { delete pending[it.id]; it.done = old.done; it.status = old.status; repaint(); ctx.toast('Mac-ul nu răspunde', true); });
+    }
+    function setStatus(it, name, repaint) {
+      if (pending[it.id] || (it.status && it.status.name === name)) return;
+      var old = { done: it.done, status: it.status };
+      if (it.status && !it.done) before[it.id] = it.status.name;
+      it.status = { name: name, color: colorOf(name) }; it.done = isDoneName(name);
+      pending[it.id] = 1; repaint();
+      ctx.call({ cmd: 'status', id: it.id, name: name }).then(function (r) {
+        delete pending[it.id];
+        after(r, function () { it.done = old.done; it.status = old.status; repaint(); });
+      }).catch(function () { delete pending[it.id]; it.done = old.done; it.status = old.status; repaint(); ctx.toast('Mac-ul nu răspunde', true); });
+    }
+
+    // ---------- rândul: swipe spre stânga pentru statusuri
+    function closeOpen(except) { if (openRow && openRow !== except) { openRow.close(); } }
+    function rowEl(it) {
       var meta = [];
-      if (it.status) meta.push(h('span', { class: 'nw-st c-' + it.status.color, text: it.status.name }));
+      var chip = it.status ? h('span', { class: 'nw-st' }) : null;
+      if (chip) meta.push(chip);
       if (it.due_label) meta.push(h('span', { class: 'nw-due' + (it.overdue && !it.done ? ' late' : '') + (it.today ? ' now' : ''), text: it.due_label }));
       if (it.note) meta.push(h('span', { class: 'nw-note', text: it.note }));
-      var row = h('button', { class: 'nw-it' }, [
-        h('i', { class: 'nw-cb' }),
-        h('span', { class: 'nw-t' }, [h('span', { class: 'nw-tt', text: it.title }), meta.length ? h('small', {}, meta) : null]),
-      ]);
-      paint(row, it);
-      ctx.press(row, function () {
-        if (pending[it.id]) return;
+      var cb = h('i', { class: 'nw-cb' });
+      var front = h('div', { class: 'nw-it' }, [cb,
+        h('span', { class: 'nw-t' }, [h('span', { class: 'nw-tt', text: it.title }), meta.length ? h('small', {}, meta) : null])]);
+      var acts = h('div', { class: 'nw-acts' });
+      var W = 0, pos = 0;
+      var row = h('div', { class: 'nw-row' }, [acts, front]);
+      function paint() {
+        row.classList.toggle('done', !!it.done);
+        if (chip && it.status) { chip.textContent = it.status.name; chip.className = 'nw-st c-' + (it.status.color || 'default'); }
+        // la swipe arătăm doar statusurile în care îl poți muta (cel curent se vede pe etichetă)
+        acts.querySelectorAll('button[data-name]').forEach(function (b) { b.hidden = !!(it.status && b.dataset.name === it.status.name); });
+        W = 0;
+      }
+      // butoanele din spate
+      var sts = it.kind === 'page' ? statuses() : [];
+      if (sts.length) {
+        sts.forEach(function (st) {
+          var b = h('button', { class: 'nw-act c-' + st.color, 'data-name': st.name, text: st.name });
+          b.addEventListener('click', function () { ctx.feedback(); api.close(); setStatus(it, st.name, paint); });
+          acts.appendChild(b);
+        });
+      } else {
+        var b = h('button', { class: 'nw-act c-green', text: '✓ Done / ↺' });
+        b.addEventListener('click', function () { ctx.feedback(); api.close(); toggleDone(it, paint); });
+        acts.appendChild(b);
+      }
+      function width() { return W || (W = acts.scrollWidth); }
+      function setX(x, anim) { pos = x; front.style.transition = anim ? 'transform .2s ease' : 'none'; front.style.transform = x ? 'translateX(' + x + 'px)' : ''; row.classList.toggle('open', x < 0); }
+      var api = {
+        close: function () { setX(0, true); if (openRow === api) openRow = null; },
+        open: function () { closeOpen(api); setX(-width(), true); openRow = api; },
+      };
+      var g = null, longT = null;
+      front.addEventListener('pointerdown', function (e) {
+        g = { x: e.clientX, y: e.clientY, base: pos, mode: null, long: false, onCb: cb.contains(e.target) || e.clientX - front.getBoundingClientRect().left < 46 };
+        front.classList.add('down');
+        clearTimeout(longT);
+        if (it.url) longT = setTimeout(function () {
+          if (g && !g.mode) { g.long = true; front.classList.remove('down'); ctx.feedback(); run(ctx, { cmd: 'open', url: it.url }); }
+        }, 600);
+      });
+      front.addEventListener('pointermove', function (e) {
+        if (!g) return;
+        var dx = e.clientX - g.x, dy = e.clientY - g.y;
+        if (!g.mode) {
+          if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) { g.mode = 'swipe'; try { front.setPointerCapture(e.pointerId); } catch (x) {} closeOpen(api); }
+          else if (Math.abs(dy) > 10) g.mode = 'scroll';
+          if (g.mode) { clearTimeout(longT); front.classList.remove('down'); }
+        }
+        if (g.mode === 'swipe') { e.preventDefault(); setX(Math.max(-width() - 30, Math.min(0, g.base + dx)), false); }
+      });
+      function end(e, cancelled) {
+        clearTimeout(longT); front.classList.remove('down');
+        var st = g; g = null;
+        if (!st) return;
+        if (st.mode === 'swipe') { if (pos < -width() / 3) api.open(); else api.close(); return; }
+        if (cancelled || st.mode || st.long) return;
+        if (pos < 0) { api.close(); return; }                       // tap pe un rând deschis = îl închide
+        if (openRow) { closeOpen(); return; }
         ctx.feedback();
-        var want = !it.done, body = { cmd: 'toggle', id: it.id, kind: it.kind, done: want };
-        if (want && it.status) before[it.id] = it.status.name;      // ca să-l putem readuce la „In progress” etc.
-        if (!want && before[it.id]) body.restore = before[it.id];
-        var old = { done: it.done, status: it.status };
-        it.done = want;
-        if (it.status) it.status = { name: want ? 'Done' : (before[it.id] || '…'), color: it.status.color };
-        pending[it.id] = 1; paint(row, it);
-        ctx.call(body).then(function (r) {
-          delete pending[it.id];
-          if (!r.ok) { it.done = old.done; it.status = old.status; paint(row, it); ctx.toast(r.msg || 'Nu s-a salvat în Notion', true); }
-          else if (r.msg) ctx.toast(r.msg);
-          sig = ''; setTimeout(ctx.refresh, 1200);
-        }).catch(function () { delete pending[it.id]; it.done = old.done; it.status = old.status; paint(row, it); ctx.toast('Mac-ul nu răspunde', true); });
-      }, it.url ? function () { ctx.feedback(); run(ctx, { cmd: 'open', url: it.url }); } : null);
+        if (st.onCb) toggleDone(it, paint); else showDetails(it, paint);
+      }
+      front.addEventListener('pointerup', function (e) { end(e, false); });
+      front.addEventListener('pointercancel', function (e) { if (g && g.mode === 'swipe') { g.mode = 'swipe'; } end(e, true); });
+      front.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      paint();
       return row;
     }
+
+    // ---------- pop-up cu toate informațiile
+    var pop = null;
+    function closePop() { if (pop) { pop.remove(); pop = null; } }
+    function showDetails(it, repaintRow) {
+      closePop();
+      var box = h('div', { class: 'nwp-box' });
+      pop = h('div', { class: 'nwp' }, [box]);
+      pop.addEventListener('click', function (e) { if (e.target === pop) closePop(); });
+      (el.closest('.page') || document.body).appendChild(pop);
+      var stRow = h('div', { class: 'nwp-sts' });
+      function drawStatuses() {
+        stRow.innerHTML = '';
+        var sts = it.kind === 'page' ? statuses() : [];
+        if (sts.length) sts.forEach(function (st) {
+          var b = h('button', { class: 'nwp-stb c-' + st.color + (it.status && it.status.name === st.name ? ' cur' : ''), text: st.name });
+          b.addEventListener('click', function () {
+            ctx.feedback();
+            setStatus(it, st.name, function () { repaintRow(); drawStatuses(); });
+          });
+          stRow.appendChild(b);
+        });
+        else {
+          var b = h('button', { class: 'nwp-stb c-green' + (it.done ? ' cur' : ''), text: it.done ? '↺ Redeschide' : '✓ Done' });
+          b.addEventListener('click', function () { ctx.feedback(); toggleDone(it, function () { repaintRow(); drawStatuses(); }); });
+          stRow.appendChild(b);
+        }
+      }
+      drawStatuses();
+      var body = h('div', { class: 'nwp-body' }, [h('div', { class: 'nwp-load', text: 'Se încarcă detaliile din Notion…' })]);
+      var openBtn = h('button', { class: 'nwp-btn acc', text: 'Deschide în Notion (pe Mac)' });
+      openBtn.addEventListener('click', function () { ctx.feedback(); run(ctx, { cmd: 'open', url: it.url }); });
+      var closeBtn = h('button', { class: 'nwp-x', html: '✕' });
+      closeBtn.addEventListener('click', closePop);
+      box.appendChild(h('div', { class: 'nwp-head' }, [h('h3', { text: it.title }), closeBtn]));
+      box.appendChild(stRow);
+      box.appendChild(body);
+      box.appendChild(h('div', { class: 'nwp-foot' }, [it.url ? openBtn : null]));
+      var mine = pop;
+      ctx.call({ cmd: 'details', id: it.id, kind: it.kind }).then(function (r) {
+        if (pop !== mine) return;
+        body.innerHTML = '';
+        if (!r.ok || !r.data) { body.appendChild(h('div', { class: 'perr', text: r.msg || 'Nu pot citi detaliile din Notion' })); return; }
+        var d = r.data;
+        if (d.status && it.status && d.status.name !== it.status.name && !pending[it.id]) {   // între timp s-a schimbat în Notion
+          it.status = d.status; it.done = !!d.done; repaintRow(); drawStatuses();
+        }
+        if (d.title && d.title !== it.title) box.querySelector('h3').textContent = d.title;
+        var props = (d.props || []).filter(function (p) { return p.name !== d.status_prop; });
+        if (props.length) {
+          var tbl = h('div', { class: 'nwp-props' });
+          props.forEach(function (p) {
+            var val;
+            if (p.color) val = h('span', { class: 'nw-st c-' + p.color, text: p.text || '—' });
+            else if (p.chips && p.chips.length) val = h('span', {}, p.chips.map(function (c) { return h('span', { class: 'nw-st c-' + c.color, text: c.text }); }));
+            else val = h('span', { class: p.text ? '' : 'nwp-empty', text: p.text || '—' });
+            tbl.appendChild(h('div', { class: 'nwp-k', text: p.name }));
+            tbl.appendChild(h('div', { class: 'nwp-v' }, [val]));
+          });
+          body.appendChild(tbl);
+        }
+        var content = d.content || [];
+        if (content.length) {
+          var c = h('div', { class: 'nwp-content' });
+          content.forEach(function (b) {
+            var pad = { style: 'margin-left:' + (b.depth * 16) + 'px' };
+            if (b.t === 'divider') return c.appendChild(h('hr', pad));
+            var cls = 'nwp-b ' + b.t, pre = '';
+            if (b.t === 'bulleted_list_item') pre = '• ';
+            if (b.t === 'numbered_list_item') pre = (b.n || 1) + '. ';
+            if (b.t === 'to_do') pre = b.checked ? '☑︎ ' : '☐ ';
+            if (b.t === 'toggle') pre = '▸ ';
+            if (b.icon) pre = b.icon + ' ';
+            var x = h('div', Object.assign({ class: cls + (b.checked ? ' checked' : '') }, pad), [pre + (b.text || '')]);
+            c.appendChild(x);
+          });
+          body.appendChild(h('div', { class: 'nwp-sec', text: 'Conținut' }));
+          body.appendChild(c);
+        } else if (!props.length) {
+          body.appendChild(h('div', { class: 'nwp-empty', text: 'Task-ul nu are alte informații.' }));
+        }
+        if (d.created || d.edited) body.appendChild(h('div', { class: 'nwp-meta', text: (d.created ? 'Creat ' + d.created : '') + (d.edited ? ' · modificat ' + d.edited : '') }));
+      }).catch(function () { if (pop === mine) { body.innerHTML = ''; body.appendChild(h('div', { class: 'perr', text: 'Mac-ul nu răspunde' })); } });
+    }
+
     function draw(s) {
       var top = list.scrollTop;
-      list.innerHTML = '';
+      list.innerHTML = ''; openRow = null;
       var any = false;
       (s.sections || []).forEach(function (sec) {
         if (sec.title) list.appendChild(h('div', { class: 'nw-sec', text: sec.title }));
-        sec.items.forEach(function (it) { any = true; list.appendChild(itemEl(it)); });
+        sec.items.forEach(function (it) { any = true; list.appendChild(rowEl(it)); });
       });
       if (!any) list.appendChild(h('div', { class: 'nw-msg', text: 'Niciun task. 🎉' }));
       list.scrollTop = top;
@@ -482,6 +652,7 @@
     return {
       el: el, poll: 4000,
       update: function (s) {
+        if (!document.body.contains(el)) closePop();
         err.classList.toggle('hidden', !s.error); err.textContent = s.error || '';
         if (s.setup) {
           title.textContent = 'Notion'; status.textContent = '';
@@ -497,9 +668,10 @@
         title.textContent = s.title || 'Notion';
         status.textContent = s.open + ' de făcut' + (s.total ? ' din ' + s.total : '') + ' · ' +
           (s.loading ? 'se actualizează…' : 'actualizat ' + ago(s.age || 0));
-        var nsig = JSON.stringify(s.sections);
-        if (nsig === sig || Object.keys(pending).length) return;
-        sig = nsig; draw(s);
+        var nsig = JSON.stringify([s.sections, s.statuses]);
+        // nu redesenăm cât timp un rând e tras / deschis sau o modificare e pe drum
+        if (nsig === sig || Object.keys(pending).length || openRow) return;
+        sig = nsig; last = s; draw(s);
       },
     };
   };

@@ -226,7 +226,7 @@ Comportamentul se poate opri din configurator → **Setări**, la nivel general,
 | **Ieșire audio** | lista dispozitivelor de ieșire; tap = comutare. |
 | **Ferestre** | fereastra din față: stânga, dreapta, sus, jos, tot ecranul, centru, alt monitor. |
 | **Num pad** | tastatură numerică pentru Mac: 0–9, + − × ÷ =, virgulă, Enter, ⌫, Tab, ← →, Esc. Trimite tastele numerice reale (recunoscute de Excel, Numbers, Sheets, Calculator) în aplicația din față; opțional, mereu către o aplicație anume. |
-| **Notion weekly** | lista de task-uri din baza de date Notion „Săptămânal”, cu Status, Due date și Comentarii, recitită la 10 secunde cât timp e deschisă. Tap pe un task = Status devine Done în Notion; tap din nou = revine la statusul de dinainte. Apăsare lungă = deschide task-ul în Chrome pe Mac. Pe buton: câte task-uri mai sunt de făcut. Vezi mai jos cum se leagă. |
+| **Notion weekly** | lista de task-uri din baza de date Notion „Săptămânal”, cu Status, Due date și Comentarii, recitită la 10 secunde cât timp e deschisă. Tap pe cerc = Status devine Done în Notion (tap din nou = revine la statusul de dinainte). Tap pe task = pop-up cu toate informațiile (proprietăți, conținutul paginii) și butoane de status. Swipe spre stânga pe un task = butoane pentru celelalte statusuri (Not started, BAcklog, In progress, Done). Apăsare lungă = deschide task-ul în Chrome pe Mac. Pe buton: câte task-uri mai sunt de făcut. Vezi mai jos cum se leagă. |
 
 Pe grilă mai sunt:
 - **Următorul meeting**: titlul și minutele rămase; tap = intri în Meet.
@@ -261,7 +261,7 @@ macdeck/
   uiauto.py     clipboard, clicuri pe butoane după nume, diagnostic (Accessibility)
   monitor.py    datele pentru Activity Monitor
   ics.py        următorul meeting din Google Calendar (iCal)
-  notion.py     Notion weekly: lista de task-uri din Notion, bifare Done
+  notion.py     Notion weekly: lista de task-uri din Notion, Done, status, detalii
   web/          aplicația pentru iPhone (index.html, app.js, pages.js) și configuratorul (config.html, config.js)
 ~/.macdeck/     config.json, certificate, iconițe, telefoane asociate, notion.json (token-ul Notion)
 ```

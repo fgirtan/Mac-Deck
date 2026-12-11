@@ -208,7 +208,15 @@ def done_rules(prop):
         todo = [n for n in names if n not in done]
     set_done = next((n for n in done if re.search(r"done|gata", n, re.I)), done[0] if done else None)
     set_todo = next((n for n in todo if re.search(r"not started|to.?do|de f[ăa]cut|nou", n, re.I)), todo[0] if todo else None)
-    return {"type": t, "done": done, "set_done": set_done, "set_todo": set_todo, "options": names}
+    colors = {o.get("name"): o.get("color") or "default" for o in opts}
+    return {"type": t, "done": done, "set_done": set_done, "set_todo": set_todo, "options": names, "colors": colors}
+
+
+def status_list(rules):
+    """Statusurile între care se poate comuta din telefon (swipe și pop-up)."""
+    if not rules or rules["type"] == "checkbox":
+        return []
+    return [{"name": n, "color": rules["colors"].get(n, "default"), "done": n in rules["done"]} for n in rules["options"]]
 
 
 def is_done(value, rules):
@@ -412,7 +420,127 @@ def fetch_list(client, src, pc, today=None):
         items = [i for i in items if not i["done"]]
     items.sort(key=_order)
     return {"mode": "db", "title": src.title, "url": src.url, "schema": sch, "no_done": not rules,
+            "statuses": status_list(rules), "checkbox": bool(rules and rules["type"] == "checkbox"),
             "sections": [{"title": None, "items": items}], "open": n_open, "total": total}, src
+
+
+# ------------------------------------------------------------------ detaliile unui task (pop-up)
+
+def fmt_date(d):
+    """{"start": ..., "end": ...} din Notion -> „7 dec 2026, 14:30” / „7–9 dec 2026”."""
+    if not d or not d.get("start"):
+        return ""
+
+    def one(x, year=True):
+        try:
+            day = dt.date.fromisoformat(x[:10])
+        except ValueError:
+            return x
+        out = "%d %s" % (day.day, MONTHS[day.month - 1]) + (" %d" % day.year if year else "")
+        return out + (", " + x[11:16] if "T" in x else "")
+    start, end = d["start"], d.get("end")
+    if not end:
+        return one(start)
+    return one(start, year=start[:4] != end[:4]) + " – " + one(end)
+
+
+def fmt_prop(p, rel_titles=None):
+    """Valoarea unei proprietăți Notion ca text (plus culoare pentru status / select)."""
+    t = p.get("type")
+    v = p.get(t)
+    if t in ("title", "rich_text"):
+        return {"text": plain(v)}
+    if t in ("status", "select"):
+        return {"text": v.get("name"), "color": v.get("color") or "default"} if isinstance(v, dict) else {"text": ""}
+    if t == "multi_select":
+        return {"text": ", ".join(o.get("name", "") for o in v or []), "chips": [
+            {"text": o.get("name", ""), "color": o.get("color") or "default"} for o in v or []]}
+    if t == "date":
+        return {"text": fmt_date(v)}
+    if t == "checkbox":
+        return {"text": "✓ da" if v else "nu"}
+    if t == "number":
+        return {"text": "" if v is None else ("%g" % v)}
+    if t in ("url", "email", "phone_number"):
+        return {"text": v or "", "link": v if t == "url" else None}
+    if t in ("people", "created_by", "last_edited_by"):
+        people = v if isinstance(v, list) else [v] if v else []
+        return {"text": ", ".join((x or {}).get("name") or "?" for x in people)}
+    if t in ("created_time", "last_edited_time"):
+        return {"text": fmt_date({"start": v}) if v else ""}
+    if t == "relation":
+        ids = [r.get("id") for r in v or []]
+        names = [(rel_titles or {}).get(i) for i in ids]
+        shown = [n for n in names if n]
+        return {"text": ", ".join(shown) if shown else ("%d legături" % len(ids) if ids else "")}
+    if t == "formula":
+        ft = (v or {}).get("type")
+        fv = (v or {}).get(ft)
+        if ft == "date":
+            return {"text": fmt_date(fv)}
+        if ft == "boolean":
+            return {"text": "✓ da" if fv else "nu"}
+        return {"text": "" if fv is None else str(fv)}
+    if t == "rollup":
+        rt = (v or {}).get("type")
+        rv = (v or {}).get(rt)
+        if rt == "date":
+            return {"text": fmt_date(rv)}
+        if rt == "array":
+            parts = [fmt_prop(x).get("text") for x in rv or []]
+            return {"text": ", ".join(x for x in parts if x)}
+        return {"text": "" if rv is None else ("%g" % rv if isinstance(rv, (int, float)) else str(rv))}
+    if t == "files":
+        return {"text": ", ".join(f.get("name", "") for f in v or [])}
+    if t == "unique_id":
+        return {"text": ((v or {}).get("prefix") + "-" if (v or {}).get("prefix") else "") + str((v or {}).get("number", ""))}
+    return None   # button, verification etc.: nu le afișăm
+
+
+BLOCK_TEXT = ("paragraph", "heading_1", "heading_2", "heading_3", "bulleted_list_item", "numbered_list_item",
+              "to_do", "toggle", "quote", "callout", "code")
+
+
+def page_content(client, page_id, budget=None, depth=0):
+    """Conținutul paginii unui task (text, liste, checkbox-uri), simplificat pentru telefon."""
+    budget = budget if budget is not None else [12]
+    out = []
+    if budget[0] <= 0:
+        return out
+    budget[0] -= 1
+    n = 0
+    for b in client.paged("GET", "/blocks/%s/children" % page_id, limit=150):
+        t = b.get("type")
+        body = b.get(t) or {}
+        if t in BLOCK_TEXT:
+            n += 1
+            item = {"t": t, "text": plain(body.get("rich_text")), "depth": depth}
+            if t == "numbered_list_item":
+                item["n"] = n
+            else:
+                n = 0
+            if t == "to_do":
+                item["checked"] = bool(body.get("checked"))
+            if t == "callout" and (body.get("icon") or {}).get("emoji"):
+                item["icon"] = body["icon"]["emoji"]
+            out.append(item)
+        else:
+            n = 0
+            if t == "divider":
+                out.append({"t": "divider", "depth": depth})
+            elif t == "child_page":
+                out.append({"t": "child", "text": "📄 " + (body.get("title") or ""), "depth": depth})
+            elif t == "child_database":
+                out.append({"t": "child", "text": "🗂 " + (body.get("title") or ""), "depth": depth})
+            elif t in ("image", "file", "pdf", "video", "bookmark", "embed", "link_preview"):
+                cap = plain(body.get("caption")) or body.get("url") or t
+                out.append({"t": "media", "text": {"image": "🖼 ", "bookmark": "🔗 ", "link_preview": "🔗 "}.get(t, "📎 ") + cap,
+                            "depth": depth})
+        if b.get("has_children") and t not in ("child_page", "child_database") and depth < 2:
+            out += page_content(client, b["id"], budget, depth + 1)
+        if len(out) > 200:
+            break
+    return out
 
 
 # ------------------------------------------------------------------ starea paginii din deck
@@ -555,6 +683,10 @@ class Weekly:
             return "Actualizat"
         if c == "toggle":
             return self.toggle(b.get("id"), b.get("kind"), bool(b.get("done")), b.get("restore"))
+        if c == "status":
+            return self.set_status(b.get("id"), b.get("name"))
+        if c == "details":
+            return self.details(b.get("id"), b.get("kind"))
         if c == "open":
             url = b.get("url") or ""
             if not url.startswith("https://"):
@@ -594,6 +726,90 @@ class Weekly:
                                 it["status"] = dict(it["status"], name=new_status)
         self.fetch_async()
         return ("✓ " + (new_status or "Gata")) if done else ("↺ " + (new_status or "Redeschis"))
+
+    def _db(self, client):
+        """Baza de date citită efectiv, schema și regulile pentru Status."""
+        src = self._eff if self._eff and self._eff.kind == "db" else self.source(client)
+        if src.kind != "db":
+            raise NotionError("Nu găsesc baza de date a task-ului. Apasă ↻ și încearcă din nou.")
+        sch = detect(src.props, self.page_cfg().get("props"))
+        rules = done_rules(src.props[sch["done"]]) if sch["done"] else None
+        return src, sch, rules
+
+    def _patch_cache(self, item_id, **fields):
+        with self.lock:
+            if self.data:
+                for sec in self.data[1].get("sections") or []:
+                    for it in sec.get("items") or []:
+                        if it.get("id") == item_id:
+                            it.update(fields)
+
+    def set_status(self, item_id, name):
+        """Swipe sau pop-up: pune exact statusul ales (Not started, In progress, BAcklog, Done…)."""
+        if not item_id or not name:
+            raise ValueError("task sau status lipsă")
+        client = self._client()
+        src, sch, rules = self._db(client)
+        if not rules or rules["type"] == "checkbox":
+            raise NotionError("Baza de date nu are o proprietate Status.")
+        if name not in rules["options"]:
+            raise NotionError("Statusul „%s” nu există în Notion." % name)
+        client.req("PATCH", "/pages/" + item_id, {"properties": {sch["done"]: {rules["type"]: {"name": name}}}})
+        self._patch_cache(item_id, done=name in rules["done"],
+                          status={"name": name, "color": rules["colors"].get(name, "default")})
+        self.fetch_async()
+        return "→ " + name
+
+    def details(self, item_id, kind=None):
+        """Pop-up-ul cu toate informațiile unui task: proprietăți + conținutul paginii."""
+        if not item_id:
+            raise ValueError("task inexistent")
+        client = self._client()
+        if kind == "block":
+            blk = client.req("GET", "/blocks/" + item_id)
+            body = blk.get("to_do") or {}
+            return {"id": item_id, "kind": "block", "title": plain(body.get("rich_text")), "done": bool(body.get("checked")),
+                    "props": [], "content": page_content(client, item_id) if blk.get("has_children") else []}
+        page = client.req("GET", "/pages/" + item_id)
+        props = page.get("properties") or {}
+        try:
+            src, sch, rules = self._db(client)
+        except NotionError:
+            src, sch, rules = None, {"title": None, "done": None, "date": None, "note": None}, None
+        title_name = sch.get("title") or next((n for n, p in props.items() if p.get("type") == "title"), None)
+        # titlurile pentru relații (cel mult 6 cereri)
+        rel_titles, budget = {}, 6
+        for p in props.values():
+            if p.get("type") == "relation":
+                for r in p.get("relation") or []:
+                    if budget <= 0:
+                        break
+                    budget -= 1
+                    try:
+                        rel_titles[r["id"]] = _title_of(client.req("GET", "/pages/" + r["id"])) or None
+                    except NotionError:
+                        pass
+        first = [n for n in (sch.get("done"), sch.get("date"), sch.get("note")) if n and n in props]
+        order = first + [n for n in props if n not in first and n != title_name]
+        rows = []
+        for n in order:
+            f = fmt_prop(props[n], rel_titles)
+            if f is None:
+                continue
+            f.update(name=n, type=props[n].get("type"))
+            rows.append(f)
+        out = {"id": item_id, "kind": "page", "url": page.get("url") or "",
+               "title": plain((props.get(title_name) or {}).get("title")) or "(fără titlu)",
+               "props": rows, "content": page_content(client, item_id),
+               "created": fmt_date({"start": page.get("created_time")}) if page.get("created_time") else "",
+               "edited": fmt_date({"start": page.get("last_edited_time")}) if page.get("last_edited_time") else ""}
+        if rules and sch.get("done") in props:
+            out["done"] = is_done(props[sch["done"]], rules)
+            out["status_prop"] = sch["done"]
+            if rules["type"] != "checkbox":
+                v = props[sch["done"]].get(rules["type"]) or {}
+                out["status"] = {"name": v.get("name"), "color": v.get("color") or "default"} if v else None
+        return out
 
     def test(self):
         """Pentru butonul „Verifică” din configurator."""

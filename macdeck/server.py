@@ -401,7 +401,10 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/page/"):
             try:
                 msg = DECK.features.page_cmd(path[len("/api/page/"):], body)
-                return self._json(200, {"ok": True, "msg": msg if isinstance(msg, str) else ""})
+                out = {"ok": True, "msg": msg if isinstance(msg, str) else ""}
+                if isinstance(msg, dict):   # comenzi care întorc date (ex. detaliile unui task Notion)
+                    out["data"] = msg
+                return self._json(200, out)
             except Exception as e:
                 return self._json(200, {"ok": False, "msg": str(e)})
         try:
