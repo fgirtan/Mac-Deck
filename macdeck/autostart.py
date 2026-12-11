@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 from .config import HOME
 
@@ -84,6 +85,35 @@ def domain():
     return "gui/%d" % os.getuid()
 
 
+def _loaded(label):
+    return _launchctl("print", "%s/%s" % (domain(), label)).returncode == 0
+
+
+def _bootout(label):
+    """Scoate serviciul și așteaptă să dispară de tot (bootout termină în fundal, nu imediat)."""
+    _launchctl("bootout", "%s/%s" % (domain(), label))
+    for _ in range(30):
+        if not _loaded(label):
+            return
+        time.sleep(0.2)
+
+
+def _bootstrap(label, plist):
+    """Încarcă serviciul. macOS refuză uneori dacă vine imediat după bootout („Input/output error”),
+    așa că reîncercăm, iar la nevoie folosim vechiul `launchctl load`."""
+    err = ""
+    for _ in range(5):
+        r = _launchctl("bootstrap", domain(), plist)
+        if r.returncode == 0 or _loaded(label):
+            return
+        err = (r.stderr or r.stdout or "").strip()
+        time.sleep(1)
+    r = _launchctl("load", "-w", plist)
+    if r.returncode == 0 or _loaded(label):
+        return
+    raise RuntimeError(err or (r.stderr or "").strip() or "launchctl a eșuat")
+
+
 def installed():
     return os.path.exists(PLIST)
 
@@ -122,10 +152,8 @@ def install():
     sync_app()
     with open(PLIST, "w") as f:
         f.write(TEMPLATE.format(label=LABEL, python=sys.executable, repo=APP_DIR, log=LOG))
-    _launchctl("bootout", "%s/%s" % (domain(), LABEL))  # dacă era deja încărcat
-    r = _launchctl("bootstrap", domain(), PLIST)
-    if r.returncode != 0 and "already" not in (r.stderr or ""):
-        raise RuntimeError(r.stderr.strip() or "launchctl a eșuat")
+    _bootout(LABEL)  # dacă era deja încărcat
+    _bootstrap(LABEL, PLIST)
     _launchctl("kickstart", "-k", "%s/%s" % (domain(), LABEL))
     try:
         install_menubar()
@@ -146,8 +174,8 @@ def install_menubar():
         f.write(MB_TEMPLATE.format(label=MB_LABEL, script=_xml(os.path.join(APP_DIR, "macdeck", "scripts", "menubar.js")),
                                    python=_xml(sys.executable), repo=_xml(APP_DIR),
                                    log=_xml(os.path.join(HOME, "menubar.log"))))
-    _launchctl("bootout", "%s/%s" % (domain(), MB_LABEL))   # repornește cu versiunea nouă
-    _launchctl("bootstrap", domain(), MB_PLIST)
+    _bootout(MB_LABEL)   # repornește cu versiunea nouă
+    _bootstrap(MB_LABEL, MB_PLIST)
 
 
 def uninstall():
@@ -162,6 +190,8 @@ def uninstall():
 def restart():
     if installed():
         sync_app()  # preia modificările aduse de git pull
+        if not _loaded(LABEL):   # ex. după o oprire: îl încărcăm din nou
+            _bootstrap(LABEL, PLIST)
     _launchctl("kickstart", "-k", "%s/%s" % (domain(), LABEL))
 
 
@@ -170,7 +200,8 @@ def start():
     if not installed():
         return install()
     sync_app()
-    _launchctl("bootstrap", domain(), PLIST)   # dacă e deja încărcat, nu face nimic
+    if not _loaded(LABEL):
+        _bootstrap(LABEL, PLIST)
     _launchctl("kickstart", "%s/%s" % (domain(), LABEL))
 
 
