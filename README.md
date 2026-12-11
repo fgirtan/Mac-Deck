@@ -83,6 +83,22 @@ Ca să nu mai pornești nimic manual, dă **dublu-click pe `Pornire automata la 
   ```
 - Jurnal: `~/.macdeck/macdeck.log`.
 
+### Indicatorul din bara de sus
+
+Odată cu pornirea automată apare în bara de sus a Mac-ului, lângă ceas, iconița Mac Deck (o grilă). Dacă serverul e oprit, iconița devine un triunghi de avertizare. Din meniul ei:
+
+- vezi dacă serverul rulează, câte telefoane sunt conectate, codul de asociere și IP-ul Mac-ului;
+- **Pornește / Repornește / Oprește serverul** (oprit rămâne până la următorul login sau până apeși Pornește);
+- **Deschide configuratorul**, **Copiază adresa pentru iPhone**, **Caută actualizări**, **Deschide jurnalul**.
+
+Dacă l-ai închis din meniu, revine la următorul login sau cu `python3 -m macdeck --menubar`. Din Terminal ai și `--start` și `--stop`.
+
+### Când se schimbă IP-ul Mac-ului
+
+Serverul observă singur schimbarea (în cel mult 30 de secunde) și reface certificatul și adresele, fără repornire. Telefonul se conectează mai departe dacă folosește adresa cu numele Mac-ului (`https://<nume-mac>.local:8766`). Dacă l-ai adăugat pe ecranul principal din adresa cu IP, configuratorul → **📱 iPhone** te avertizează. Ai două soluții:
+- pe iPhone, în Safari, deschide adresa cu `.local`, apoi Share → Add to Home Screen și șterge iconița veche;
+- sau fixează IP-ul Mac-ului: *System Settings → Wi-Fi → Details* (lângă rețeaua ta) → *TCP/IP* → *Configure IPv4*: **Using DHCP with manual address** și scrie IP-ul actual. Tot acolo, *Private Wi-Fi address* pe **Fixed** sau **Off**, ca router-ul să recunoască mereu Mac-ul.
+
 Pentru actualizări: `cd ~/mac-deck && git pull`, apoi repornește serverul (Ctrl+C și din nou comanda de mai sus).
 
 ### Permisiuni și pregătire (o singură dată)
@@ -133,14 +149,14 @@ python3 -m macdeck --no-code
 
 sau configuratorul → **📱 iPhone** → **Fără cod de asociere în rețeaua locală**.
 
-Orice dispozitiv din rețeaua locală (același Wi-Fi) folosește atunci deck-ul direct; din internet nu e accesibil, iar configuratorul rămâne doar pe Mac. Recomandat pe rețeaua de acasă. Ca să reactivezi codul: `python3 -m macdeck --require-code`.
+Orice dispozitiv din rețeaua locală (același Wi-Fi, inclusiv prin IPv6) folosește atunci deck-ul direct; din internet nu e accesibil, iar configuratorul rămâne doar pe Mac. Recomandat pe rețeaua de acasă. Ca să reactivezi codul: `python3 -m macdeck --require-code`. Codul rămâne afișat în configurator și în indicatorul din bara de sus, pentru cazul rar în care un telefon îl cere totuși.
 
 ### Aplicația de pe ecranul principal (PWA)
 
 Deck-ul e o aplicație web instalabilă:
 - se deschide pe tot ecranul, cu iconiță și ecran de pornire negru;
 - se deschide instant, pentru că are fișierele în cache;
-- se actualizează singură după `git pull`;
+- se actualizează singură: după o actualizare a Mac-ului, telefonul se reîncarcă singur cu versiunea nouă;
 - când Mac-ul e oprit sau ești pe altă rețea, arată ultimele butoane estompate, cu „Mac-ul nu răspunde · se reconectează…”, și se conectează singură când Mac-ul revine.
 
 Ca să meargă și partea offline, adaug-o pe ecranul principal din adresa **https** (`https://<nume-mac>.local:8766`), după ce ai instalat certificatul. iOS ține aplicațiile de pe ecranul principal separat de Safari, așa că la prima deschidere din iconiță introduci încă o dată codul de asociere.
@@ -226,7 +242,7 @@ Comportamentul se poate opri din configurator → **Setări**, la nivel general,
 | **Ieșire audio** | lista dispozitivelor de ieșire; tap = comutare. |
 | **Ferestre** | fereastra din față: stânga, dreapta, sus, jos, tot ecranul, centru, alt monitor. |
 | **Num pad** | tastatură numerică pentru Mac: 0–9, + − × ÷ =, virgulă, Enter, ⌫, Tab, ← →, Esc. Trimite tastele numerice reale (recunoscute de Excel, Numbers, Sheets, Calculator) în aplicația din față; opțional, mereu către o aplicație anume. |
-| **Notion weekly** | lista de task-uri din baza de date Notion „Săptămânal”, cu Status, Due date și Comentarii, recitită la 10 secunde cât timp e deschisă. Tap pe cerc = Status devine Done în Notion (tap din nou = revine la statusul de dinainte). Tap pe task = pop-up cu toate informațiile (proprietăți, conținutul paginii) și butoane de status. Swipe spre stânga pe un task = butoane pentru celelalte statusuri (Not started, BAcklog, In progress, Done). Apăsare lungă = deschide task-ul în Chrome pe Mac. Pe buton: câte task-uri mai sunt de făcut. Vezi mai jos cum se leagă. |
+| **Notion weekly** | lista de task-uri din baza de date Notion „Săptămânal”, cu Status, Due date și Comentarii, recitită la 10 secunde cât timp e deschisă. Tap pe cerc = Status devine Done în Notion (tap din nou = revine la statusul de dinainte). Tap pe task = pop-up cu toate informațiile (proprietăți, conținutul paginii) și butoane de status. Swipe spre stânga pe un task = butoane pentru celelalte statusuri (Not started, BAcklog, In progress, Done). Apăsare lungă = deschide task-ul în Chrome pe Mac. **＋** = task nou (nume, status, termen Azi/Mâine/Luni sau o dată, comentariu), scris direct în Notion. Filtre deasupra listei: Toate, Azi (inclusiv întârziate), Întârziate, după status, Ascunde Done; filtrul ales rămâne ținut minte. Pe buton: câte task-uri mai sunt de făcut. Vezi mai jos cum se leagă. |
 
 Pe grilă mai sunt:
 - **Următorul meeting**: titlul și minutele rămase; tap = intri în Meet.
@@ -237,7 +253,7 @@ Pe grilă mai sunt:
 
 ## Notion weekly: legarea cu Notion (o singură dată)
 
-1. **Token:** pe [notion.so/profile/integrations](https://www.notion.so/profile/integrations) deschide integrarea ta sau creează una (**New integration**, tip **Internal**). La **Capabilities** bifează **Read content** și **Update content**. Copiază **Internal Integration Secret** (începe cu `ntn_`).
+1. **Token:** pe [notion.so/profile/integrations](https://www.notion.so/profile/integrations) deschide integrarea ta sau creează una (**New integration**, tip **Internal**). La **Capabilities** bifează **Read content**, **Update content** și **Insert content** (ultima, pentru task-uri noi din telefon). Copiază **Internal Integration Secret** (începe cu `ntn_`).
 2. **Acces:** în Notion, deschide baza de date **Săptămânal** → **•••** (dreapta sus) → **Connections** → adaugă integrarea.
 3. **Configurator** → **Pagini și liste** → **Notion weekly**: lipește token-ul, apasă **Salvează token-ul**, apoi **Verifică conexiunea**. Trebuie să apară „✓ Bază de date: Săptămânal”.
 

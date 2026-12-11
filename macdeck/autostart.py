@@ -43,6 +43,39 @@ TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+# Indicatorul din bara de sus a Mac-ului (scripts/menubar.js, rulat cu osascript).
+MB_LABEL = "ro.macdeck.menubar"
+MB_PLIST = os.path.expanduser("~/Library/LaunchAgents/%s.plist" % MB_LABEL)
+MB_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>{label}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/osascript</string>
+    <string>-l</string>
+    <string>JavaScript</string>
+    <string>{script}</string>
+    <string>{python}</string>
+    <string>{repo}</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>LimitLoadToSessionType</key><string>Aqua</string>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>StandardOutPath</key><string>{log}</string>
+  <key>StandardErrorPath</key><string>{log}</string>
+</dict>
+</plist>
+"""
+
+
+def _xml(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def _launchctl(*args):
     return subprocess.run(["launchctl"] + list(args), capture_output=True, text=True)
 
@@ -94,6 +127,10 @@ def install():
     if r.returncode != 0 and "already" not in (r.stderr or ""):
         raise RuntimeError(r.stderr.strip() or "launchctl a eșuat")
     _launchctl("kickstart", "-k", "%s/%s" % (domain(), LABEL))
+    try:
+        install_menubar()
+    except Exception as e:
+        print("  ! nu am putut porni indicatorul din bara de sus: %s" % e)
     # aplicația „Mac Deck” din ~/Applications (dacă nu există deja)
     try:
         from . import macapp
@@ -103,16 +140,43 @@ def install():
         print("  ! nu am putut crea aplicația Mac Deck: %s" % e)
 
 
+def install_menubar():
+    """Indicatorul din bara de sus: pornește la login; dacă îl închizi din meniu, rămâne închis până la login."""
+    with open(MB_PLIST, "w") as f:
+        f.write(MB_TEMPLATE.format(label=MB_LABEL, script=_xml(os.path.join(APP_DIR, "macdeck", "scripts", "menubar.js")),
+                                   python=_xml(sys.executable), repo=_xml(APP_DIR),
+                                   log=_xml(os.path.join(HOME, "menubar.log"))))
+    _launchctl("bootout", "%s/%s" % (domain(), MB_LABEL))   # repornește cu versiunea nouă
+    _launchctl("bootstrap", domain(), MB_PLIST)
+
+
 def uninstall():
     _launchctl("bootout", "%s/%s" % (domain(), LABEL))
     if os.path.exists(PLIST):
         os.remove(PLIST)
+    _launchctl("bootout", "%s/%s" % (domain(), MB_LABEL))
+    if os.path.exists(MB_PLIST):
+        os.remove(MB_PLIST)
 
 
 def restart():
     if installed():
         sync_app()  # preia modificările aduse de git pull
     _launchctl("kickstart", "-k", "%s/%s" % (domain(), LABEL))
+
+
+def start():
+    """Pornește serverul din fundal (după „Oprește”). Fără pornire automată instalată, o instalează."""
+    if not installed():
+        return install()
+    sync_app()
+    _launchctl("bootstrap", domain(), PLIST)   # dacă e deja încărcat, nu face nimic
+    _launchctl("kickstart", "%s/%s" % (domain(), LABEL))
+
+
+def stop():
+    """Oprește serverul până la următorul login (sau până apeși „Pornește”)."""
+    _launchctl("bootout", "%s/%s" % (domain(), LABEL))
 
 
 def main(cmd):
@@ -133,6 +197,7 @@ def main(cmd):
         print()
         print("  Jurnal: " + LOG)
         print()
+        print("  În bara de sus (lângă ceas) ai iconița Mac Deck: arată dacă serverul merge și îl pornește/oprește.")
         print("  Aplicația „Mac Deck” e în ~/Applications (o găsești în Launchpad și cu ⌘ Space).")
         print("  O deschizi ca să actualizezi deck-ul și să deschizi configuratorul. Poți s-o tragi în Dock.")
     elif cmd == "uninstall":
@@ -141,6 +206,16 @@ def main(cmd):
     elif cmd == "restart":
         restart()
         print("  ✓ Serverul a fost repornit.")
+    elif cmd == "start":
+        start()
+        print("  ✓ Serverul pornește în fundal.")
+    elif cmd == "stop":
+        stop()
+        print("  ✓ Serverul e oprit până la următorul login (sau până îl pornești din bara de sus).")
+    elif cmd == "menubar":
+        sync_app()
+        install_menubar()
+        print("  ✓ Indicatorul Mac Deck e în bara de sus, lângă ceas.")
     elif cmd == "status":
         print("  Pornire automată: %s · Server: %s" % ("instalată" if installed() else "neinstalată",
                                                       "rulează" if running() else "oprit"))

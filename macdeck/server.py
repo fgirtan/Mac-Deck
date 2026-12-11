@@ -284,9 +284,19 @@ class Handler(BaseHTTPRequestHandler):
             return True
         sec = (DECK.config.get().get("security") or {})
         if sec.get("no_code") and self._is_private():
+            self._seen_phone()
             return True
         token = self.headers.get("X-Deck-Token") or (query.get("k") or [None])[0]
-        return DECK.auth.ok(token)
+        ok = DECK.auth.ok(token)
+        if ok:
+            self._seen_phone()
+        return ok
+
+    def _seen_phone(self):
+        """Ține minte adresa folosită de telefon (numele .local sau IP-ul), pentru sfatul din configurator."""
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
+        if host:
+            DECK.phone_host = host
 
     # -------------------------------------------------------- GET
     def do_GET(self):
@@ -476,6 +486,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/admin/info":
                 from . import autostart
                 info = dict(getattr(DECK, "urls", {}), code=DECK.auth.code, phones=len(DECK.auth.tokens),
+                            connected=DECK.hub.count(), ip=getattr(DECK, "ip", None),
+                            phone_host=getattr(DECK, "phone_host", None),
                             mac=system.IS_MAC,
                             no_code=bool((DECK.config.get().get("security") or {}).get("no_code")))
                 if system.IS_MAC:
@@ -580,12 +592,36 @@ def serve(http_port=8765, https_port=8766):
     except Exception as e:
         print("  ! HTTPS indisponibil (%s). Deck-ul merge pe HTTP." % e)
 
-    DECK.urls = {
-        "deck": ("https://%s:%d" % (host, https_port)) if https_ok else ("http://%s:%d" % (host, http_port)),
-        "deck_ip": ("https://%s:%d" % (ip, https_port)) if https_ok else ("http://%s:%d" % (ip, http_port)),
-        "setup": "http://%s:%d/setup" % (host, http_port),
-        "setup_ip": "http://%s:%d/setup" % (ip, http_port),
-    }
+    def set_urls(ip):
+        DECK.ip = ip
+        DECK.urls = {
+            "deck": ("https://%s:%d" % (host, https_port)) if https_ok else ("http://%s:%d" % (host, http_port)),
+            "deck_ip": ("https://%s:%d" % (ip, https_port)) if https_ok else ("http://%s:%d" % (ip, http_port)),
+            "setup": "http://%s:%d/setup" % (host, http_port),
+            "setup_ip": "http://%s:%d/setup" % (ip, http_port),
+        }
+    set_urls(ip)
+
+    def watch_ip():
+        """Dacă router-ul îi dă Mac-ului alt IP, refacem certificatul și adresele, fără repornire."""
+        last = ip
+        while True:
+            time.sleep(30)
+            try:
+                now = system.local_ip()
+                if now == last or now == "127.0.0.1":
+                    continue
+                print("  IP-ul Mac-ului s-a schimbat: %s → %s" % (last, now))
+                LOCAL_IPS.add(now)
+                if https_ok:
+                    crt2, key2 = certs.ensure([host], [now])
+                    ctx.load_cert_chain(crt2, key2)   # conexiunile noi primesc certificatul nou
+                set_urls(now)
+                last = now
+            except Exception as e:
+                print("  ! schimbarea IP-ului: %s" % e)
+    threading.Thread(target=watch_ip, daemon=True).start()
+
     for s in servers:
         threading.Thread(target=s.serve_forever, daemon=True).start()
     threading.Thread(target=DECK.poll_forever, daemon=True).start()

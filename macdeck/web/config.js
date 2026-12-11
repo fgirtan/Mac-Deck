@@ -665,6 +665,12 @@
         box.appendChild(kv('1. Prima dată, pe iPhone în Safari (instalează certificatul):', i.setup));
         box.appendChild(kv('   sau prin IP, dacă adresa .local nu merge:', i.setup_ip));
         box.appendChild(kv('2. Deck-ul (apoi Share → Add to Home Screen):', i.deck));
+        if (i.phone_host && /^[\d.]+$|:/.test(i.phone_host)) {
+          box.appendChild(h('p', { class: 'note warn', text: '⚠ Telefonul tău deschide deck-ul prin IP (' + i.phone_host + '). Când router-ul îi dă Mac-ului alt IP, ' +
+            'deck-ul nu se mai conectează. Mai sigur: pe iPhone, în Safari, deschide adresa de la pasul 2 (cu .local), apoi Share → Add to Home Screen ' +
+            'și șterge vechea iconiță. Sau fixează IP-ul Mac-ului: System Settings → Wi-Fi → Details (lângă rețea) → TCP/IP → Configure IPv4: ' +
+            '„Using DHCP with manual address” și scrie ' + (i.ip || 'IP-ul actual') + '.' }));
+        }
         cfg.security = cfg.security || {};
         var nc = h('input', { type: 'checkbox' }); nc.checked = !!cfg.security.no_code;
         nc.addEventListener('change', function () {
@@ -835,7 +841,7 @@
     api({}).then(function (r) { showTok(r.has_token); if (r.has_token && nc.source) verify(); });
     return card('Notion weekly', 'Lista de task-uri dintr-o bază de date Notion (implicit „Săptămânal”), pe telefon, actualizată la câteva secunde. Tap pe un task îl face Done în Notion; tap din nou îl readuce la statusul de dinainte. Apăsare lungă îl deschide în Chrome, pe Mac. Pe buton apare câte task-uri mai ai de făcut.', [
       h('ol', { class: 'note nw-steps' }, [
-        h('li', { text: 'Token: notion.so/profile/integrations → integrarea ta (sau New integration, tip Internal) → „Internal Integration Secret” (începe cu ntn_). La Capabilities bifează Read content și Update content.' }),
+        h('li', { text: 'Token: notion.so/profile/integrations → integrarea ta (sau New integration, tip Internal) → „Internal Integration Secret” (începe cu ntn_). La Capabilities bifează Read content, Update content și Insert content.' }),
         h('li', { text: 'În Notion, deschide baza de date „Săptămânal” → ••• (dreapta sus) → Connections → adaugă integrarea. Fără pasul ăsta, Notion răspunde că nu găsește baza de date.' }),
       ]),
       field('Token integrare', h('div', { class: 'row2 nw-tok' }, [tok, h('div', { class: 'nw-tokb' }, [saveTok, delTok])]),

@@ -428,11 +428,48 @@
       reload.classList.add('spin');
       run(ctx, { cmd: 'refresh' }, function () { reload.classList.remove('spin'); sig = ''; });
     });
+    var addBtn = pbtn(ctx, 'small nw-add', '＋', function () { showAdd(); });
+    addBtn.classList.add('hidden');
     var err = h('div', { class: 'perr hidden' });
+    var filters = h('div', { class: 'nw-filters hidden' });
     var list = h('div', { class: 'nw-list scroll' });
     var el = h('div', { class: 'pg nw' }, [
-      h('div', { class: 'nw-bar' }, [h('div', { class: 'nw-head' }, [title, status]), reload]), err, list,
+      h('div', { class: 'nw-bar' }, [h('div', { class: 'nw-head' }, [title, status]), addBtn, reload]), err, filters, list,
     ]);
+    // filtrele (rămân alese și după închiderea aplicației)
+    var flt = (function () { try { return JSON.parse(localStorage.getItem('macdeck.nw.filter')) || {}; } catch (e) { return {}; } })();
+    function saveFlt() { try { localStorage.setItem('macdeck.nw.filter', JSON.stringify(flt)); } catch (e) {} }
+    var FILTERS = [
+      { id: 'all', label: 'Toate', test: function () { return true; } },
+      { id: 'today', label: 'Azi', test: function (it) { return !it.done && (it.today || it.overdue); } },
+      { id: 'late', label: 'Întârziate', test: function (it) { return !it.done && it.overdue; } },
+    ];
+    function passes(it) {
+      if (flt.hideDone && it.done) return false;
+      if (flt.status) return !!(it.status && it.status.name === flt.status);
+      var f = FILTERS.filter(function (x) { return x.id === (flt.view || 'all'); })[0] || FILTERS[0];
+      return f.test(it);
+    }
+    function drawFilters(s) {
+      var items = [];
+      (s.sections || []).forEach(function (sec) { items = items.concat(sec.items); });
+      filters.innerHTML = '';
+      filters.classList.toggle('hidden', !items.length);
+      function chip(label, n, on, fn, cls) {
+        var b = h('button', { class: 'nw-f' + (on ? ' on' : '') + (cls ? ' ' + cls : '') }, [label, n != null ? h('b', { text: String(n) }) : null]);
+        b.addEventListener('click', function () { ctx.feedback(); fn(); saveFlt(); sig = ''; drawFilters(s); draw(s); });
+        filters.appendChild(b);
+      }
+      FILTERS.forEach(function (f) {
+        var n = items.filter(function (it) { return f.test(it) && !(flt.hideDone && it.done); }).length;
+        chip(f.label, f.id === 'all' ? null : n, !flt.status && (flt.view || 'all') === f.id, function () { flt.view = f.id; delete flt.status; });
+      });
+      (s.statuses || []).filter(function (st) { return !st.done; }).forEach(function (st) {
+        var n = items.filter(function (it) { return it.status && it.status.name === st.name; }).length;
+        chip(st.name, n, flt.status === st.name, function () { if (flt.status === st.name) delete flt.status; else flt.status = st.name; });
+      });
+      chip(flt.hideDone ? 'Arată Done' : 'Ascunde Done', null, !!flt.hideDone, function () { flt.hideDone = !flt.hideDone; }, 'nw-f-done');
+    }
     function ago(sec) { return sec < 10 ? 'acum' : sec < 60 ? 'acum ' + sec + ' s' : 'acum ' + Math.round(sec / 60) + ' min'; }
     function statuses() { return (last && last.statuses) || []; }
     function colorOf(name) { var s = statuses().filter(function (x) { return x.name === name; })[0]; return s ? s.color : 'default'; }
@@ -636,15 +673,90 @@
       }).catch(function () { if (pop === mine) { body.innerHTML = ''; body.appendChild(h('div', { class: 'perr', text: 'Mac-ul nu răspunde' })); } });
     }
 
+    function ymd(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+    function showAdd() {
+      if (!last || last.mode !== 'db') return;
+      closePop();
+      var opt = last.add || {}, chosen = opt.status || null, due = '';
+      var box = h('div', { class: 'nwp-box' });
+      pop = h('div', { class: 'nwp' }, [box]);
+      pop.addEventListener('click', function (e) { if (e.target === pop) closePop(); });
+      (el.closest('.page') || document.body).appendChild(pop);
+      var closeBtn = h('button', { class: 'nwp-x', html: '✕' });
+      closeBtn.addEventListener('click', closePop);
+      var name = h('input', { class: 'nwp-in', type: 'text', placeholder: 'Ce ai de făcut?', enterkeyhint: 'done', autocomplete: 'off' });
+      var body = h('div', { class: 'nwp-body' });
+      body.appendChild(name);
+      // status
+      var sts = (last.statuses || []);
+      if (sts.length) {
+        var stRow = h('div', { class: 'nwp-sts' });
+        var drawSt = function () {
+          stRow.innerHTML = '';
+          sts.forEach(function (st) {
+            var b = h('button', { class: 'nwp-stb c-' + st.color + (chosen === st.name ? ' cur' : ''), text: st.name });
+            b.addEventListener('click', function () { ctx.feedback(); chosen = st.name; drawSt(); });
+            stRow.appendChild(b);
+          });
+        };
+        drawSt();
+        body.appendChild(h('div', { class: 'nwp-sec', text: 'Status' }));
+        body.appendChild(stRow);
+      }
+      // termen
+      if (opt.date) {
+        var dRow = h('div', { class: 'nwp-sts' });
+        var dIn = h('input', { class: 'nwp-in nwp-date', type: 'date' });
+        var t = new Date(), tm = new Date(t.getTime() + 864e5), mon = new Date(t.getTime() + ((8 - t.getDay()) % 7 || 7) * 864e5);
+        var quick = [['Fără', ''], ['Azi', ymd(t)], ['Mâine', ymd(tm)], ['Luni', ymd(mon)]];
+        var drawD = function () {
+          dRow.innerHTML = '';
+          quick.forEach(function (q) {
+            var b = h('button', { class: 'nwp-stb c-default' + (due === q[1] ? ' cur' : ''), text: q[0] });
+            b.addEventListener('click', function () { ctx.feedback(); due = q[1]; dIn.value = due; drawD(); });
+            dRow.appendChild(b);
+          });
+          dRow.appendChild(dIn);
+        };
+        dIn.addEventListener('change', function () { due = dIn.value || ''; drawD(); });
+        drawD();
+        body.appendChild(h('div', { class: 'nwp-sec', text: 'Termen' }));
+        body.appendChild(dRow);
+      }
+      var note = null;
+      if (opt.note) {
+        note = h('textarea', { class: 'nwp-in', rows: '2', placeholder: 'Comentariu (opțional)' });
+        body.appendChild(h('div', { class: 'nwp-sec', text: 'Comentariu' }));
+        body.appendChild(note);
+      }
+      var save = h('button', { class: 'nwp-btn acc', text: 'Adaugă în Notion' });
+      function submit() {
+        var t = name.value.trim();
+        if (!t) { name.focus(); ctx.toast('Scrie numele task-ului', true); return; }
+        save.disabled = true; save.textContent = 'Se adaugă…';
+        ctx.call({ cmd: 'create', title: t, status: chosen, due: due, note: note ? note.value : '' }).then(function (r) {
+          if (!r.ok) { save.disabled = false; save.textContent = 'Adaugă în Notion'; ctx.toast(r.msg || 'Nu s-a putut adăuga', true); return; }
+          ctx.feedback(); ctx.toast(r.msg || 'Adăugat'); closePop(); sig = ''; ctx.refresh();
+        }).catch(function () { save.disabled = false; save.textContent = 'Adaugă în Notion'; ctx.toast('Mac-ul nu răspunde', true); });
+      }
+      save.addEventListener('click', submit);
+      name.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+      box.appendChild(h('div', { class: 'nwp-head' }, [h('h3', { text: 'Task nou în ' + (last.title || 'Notion') }), closeBtn]));
+      box.appendChild(body);
+      box.appendChild(h('div', { class: 'nwp-foot' }, [save]));
+      setTimeout(function () { name.focus(); }, 60);
+    }
+
     function draw(s) {
       var top = list.scrollTop;
       list.innerHTML = ''; openRow = null;
       var any = false;
       (s.sections || []).forEach(function (sec) {
         if (sec.title) list.appendChild(h('div', { class: 'nw-sec', text: sec.title }));
-        sec.items.forEach(function (it) { any = true; list.appendChild(rowEl(it)); });
+        sec.items.forEach(function (it) { if (!passes(it)) return; any = true; list.appendChild(rowEl(it)); });
       });
-      if (!any) list.appendChild(h('div', { class: 'nw-msg', text: 'Niciun task. 🎉' }));
+      var filtered = flt.status || flt.hideDone || (flt.view && flt.view !== 'all');
+      if (!any) list.appendChild(h('div', { class: 'nw-msg', text: filtered ? 'Niciun task la filtrul ales.' : 'Niciun task. 🎉' }));
       list.scrollTop = top;
     }
     function message(txt) { list.innerHTML = ''; list.appendChild(h('div', { class: 'nw-msg', text: txt })); sig = ''; }
@@ -666,12 +778,13 @@
           return;
         }
         title.textContent = s.title || 'Notion';
+        addBtn.classList.toggle('hidden', s.mode !== 'db');
         status.textContent = s.open + ' de făcut' + (s.total ? ' din ' + s.total : '') + ' · ' +
           (s.loading ? 'se actualizează…' : 'actualizat ' + ago(s.age || 0));
         var nsig = JSON.stringify([s.sections, s.statuses]);
         // nu redesenăm cât timp un rând e tras / deschis sau o modificare e pe drum
         if (nsig === sig || Object.keys(pending).length || openRow) return;
-        sig = nsig; last = s; draw(s);
+        sig = nsig; last = s; drawFilters(s); draw(s);
       },
     };
   };

@@ -163,3 +163,4 @@ table.dump td:first-child { color: var(--dim); font-family: ui-monospace, Menlo,
 .nw-out p { margin: 0; }
 .nw-good { color: var(--green); font-weight: 600; }
 .nw-bad { color: var(--red); }
+.note.warn { color: #f0b429; }

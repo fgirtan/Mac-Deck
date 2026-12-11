@@ -96,7 +96,8 @@ def _friendly(status, code, message):
         return ("Notion nu găsește pagina sau integrarea nu are acces la ea. În Notion, deschide pagina, "
                 "apasă ••• → Connections și adaugă integrarea.")
     if status == 403:
-        return "Integrarea nu are voie să facă asta. În Notion → Integrations, bifează Read și Update content."
+        return ("Integrarea nu are voie să facă asta. Pe notion.so/profile/integrations → integrarea ta → Capabilities, "
+                "bifează Read content, Update content și Insert content, apoi Save.")
     if status == 429:
         return "Prea multe cereri către Notion. Reîncerc în câteva secunde."
     return "Notion: %s" % (message or code or status)
@@ -421,6 +422,8 @@ def fetch_list(client, src, pc, today=None):
     items.sort(key=_order)
     return {"mode": "db", "title": src.title, "url": src.url, "schema": sch, "no_done": not rules,
             "statuses": status_list(rules), "checkbox": bool(rules and rules["type"] == "checkbox"),
+            "add": {"date": bool(sch["date"]), "note": bool(sch["note"]),
+                    "status": rules.get("set_todo") if rules and rules["type"] != "checkbox" else None},
             "sections": [{"title": None, "items": items}], "open": n_open, "total": total}, src
 
 
@@ -687,6 +690,8 @@ class Weekly:
             return self.set_status(b.get("id"), b.get("name"))
         if c == "details":
             return self.details(b.get("id"), b.get("kind"))
+        if c == "create":
+            return self.create(b.get("title"), b.get("status"), b.get("due"), b.get("note"))
         if c == "open":
             url = b.get("url") or ""
             if not url.startswith("https://"):
@@ -759,6 +764,41 @@ class Weekly:
                           status={"name": name, "color": rules["colors"].get(name, "default")})
         self.fetch_async()
         return "→ " + name
+
+    def create(self, title, status=None, due=None, note=None):
+        """Task nou din telefon (butonul +), direct în baza de date Notion."""
+        title = (title or "").strip()
+        if not title:
+            raise ValueError("Scrie numele task-ului")
+        client = self._client()
+        src, sch, rules = self._db(client)
+        if not sch.get("title"):
+            raise NotionError("Baza de date nu are coloană de titlu.")
+        text = lambda v: [{"type": "text", "text": {"content": v[:1900]}}]
+        props = {sch["title"]: {"title": text(title)}}
+        if rules and rules["type"] != "checkbox":
+            name = status if status in rules["options"] else rules.get("set_todo")
+            if name:
+                props[sch["done"]] = {rules["type"]: {"name": name}}
+        if due and sch.get("date"):
+            if not re.match(r"^\d{4}-\d{2}-\d{2}$", due):
+                raise ValueError("dată invalidă")
+            props[sch["date"]] = {"date": {"start": due}}
+        if note and note.strip() and sch.get("note"):
+            props[sch["note"]] = {"rich_text": text(note.strip())}
+        parent = {"database_id": src.id} if src.legacy else {"type": "data_source_id", "data_source_id": src.id}
+        try:
+            client.req("POST", "/pages", {"parent": parent, "properties": props})
+        except NotionError as e:
+            if e.status == 403:
+                raise NotionError("Integrarea Notion nu are voie să adauge task-uri. Pe notion.so/profile/integrations → "
+                                  "integrarea ta → Capabilities, bifează Insert content și apasă Save.", 403)
+            raise
+        try:
+            self.fetch()   # ca task-ul nou să apară imediat în listă
+        except Exception:
+            pass
+        return "＋ Adăugat în Notion"
 
     def details(self, item_id, kind=None):
         """Pop-up-ul cu toate informațiile unui task: proprietăți + conținutul paginii."""
