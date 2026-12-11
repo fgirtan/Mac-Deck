@@ -241,24 +241,43 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}") if n else {}
 
+    @staticmethod
+    def _clean_ip(ip):
+        ip = (ip or "").split("%")[0]
+        return ip[7:] if ip.startswith("::ffff:") else ip
+
+    def _server_ip(self):
+        """Adresa Mac-ului pe care a venit cererea (se schimbă odată cu Wi-Fi-ul, deci o citim la fiecare cerere)."""
+        try:
+            return self._clean_ip(self.connection.getsockname()[0])
+        except (OSError, AttributeError, IndexError):
+            return None
+
     def _is_local(self):
         """Cererea vine chiar de pe Mac (localhost, IPv4/IPv6 sau adresa Mac-ului în rețea)."""
-        ip = self.client_address[0]
-        if ip.startswith("::ffff:"):
-            ip = ip[7:]
-        return ip in ("127.0.0.1", "::1") or ip in LOCAL_IPS
+        ip = self._clean_ip(self.client_address[0])
+        return ip in ("127.0.0.1", "::1") or ip in LOCAL_IPS or ip == self._server_ip()
 
     def _is_private(self):
-        """Adresă din rețeaua locală (Wi-Fi / LAN), nu din internet."""
+        """Adresă din rețeaua locală (Wi-Fi / LAN), nu din internet.
+
+        Pe IPv6 iPhone-ul folosește adesea o adresă „publică” (2a02:…), chiar și acasă, prin numele .local.
+        O considerăm locală dacă e în aceeași rețea /64 cu adresa Mac-ului pe care a venit cererea."""
         import ipaddress
-        ip = self.client_address[0]
-        if ip.startswith("::ffff:"):
-            ip = ip[7:]
         try:
-            a = ipaddress.ip_address(ip.split("%")[0])
+            a = ipaddress.ip_address(self._clean_ip(self.client_address[0]))
         except ValueError:
             return False
-        return a.is_private or a.is_link_local or a.is_loopback
+        if a.is_private or a.is_link_local or a.is_loopback:
+            return True
+        try:
+            srv = ipaddress.ip_address(self._server_ip() or "")
+        except ValueError:
+            return False
+        if srv.version != a.version or srv.is_loopback:
+            return False
+        net = ipaddress.ip_network("%s/%d" % (srv, 64 if srv.version == 6 else 24), strict=False)
+        return a in net
 
     def _authed(self, query):
         if self._is_local():

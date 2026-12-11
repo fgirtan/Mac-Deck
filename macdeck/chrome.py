@@ -1,5 +1,7 @@
 """Controlul Google Chrome: tab-uri, JavaScript în pagini, tab-ul activ."""
 import json
+import subprocess
+import time
 
 from .system import SIM, osa_file, run
 
@@ -16,6 +18,8 @@ def js(match, code, timeout=8):
         return None
     try:
         out = osa_file("chrome_js.applescript", match, code, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise ChromeError("Chrome nu răspunde")
     except RuntimeError as e:
         msg = str(e)
         if "JavaScript" in msg and ("Apple" in msg or "turned off" in msg or "dezactiv" in msg):
@@ -36,12 +40,31 @@ def js_json(match, code, timeout=8):
         return None
 
 
-def tabs():
-    """Lista tab-urilor: [{"active": bool, "url": str, "title": str}]."""
+_tabs = {"last": [], "at": 0.0, "pause_until": 0.0}
+
+
+def tabs(max_age=0):
+    """Lista tab-urilor: [{"active": bool, "url": str, "title": str}].
+
+    Dacă Chrome nu răspunde (ocupat, fereastră de dialog), nu-l mai întrebăm 30 de secunde
+    și folosim ultima listă: altfel Mac-ul rămâne cu osascript-uri blocate la fiecare 2 secunde."""
     if SIM:
         return []
+    now = time.time()
+    if now < _tabs["pause_until"] or (max_age and now - _tabs["at"] < max_age):
+        return _tabs["last"]
     try:
-        out = osa_file("chrome_tabs.applescript", timeout=6)
+        try:
+            out = osa_file("chrome_tabs_each.applescript" if _tabs.get("each") else "chrome_tabs.applescript", timeout=8)
+        except RuntimeError:
+            if _tabs.get("each"):
+                raise
+            _tabs["each"] = True   # cererea „dintr-o dată” nu merge aici: folosim varianta tab cu tab
+            out = osa_file("chrome_tabs_each.applescript", timeout=8)
+    except subprocess.TimeoutExpired:
+        _tabs["pause_until"] = now + 30
+        print("  ! Chrome nu răspunde; reîncerc peste 30 de secunde")
+        return _tabs["last"]
     except RuntimeError:
         return []
     res = []
@@ -49,6 +72,7 @@ def tabs():
         parts = line.split("\t", 2)
         if len(parts) == 3:
             res.append({"active": parts[0] == "1", "url": parts[1], "title": parts[2]})
+    _tabs.update(last=res, at=time.time())
     return res
 
 

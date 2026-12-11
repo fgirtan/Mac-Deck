@@ -675,7 +675,10 @@
           h('label', { class: 'check' }, [nc, 'Fără cod de asociere în rețeaua locală']),
           h('p', { class: 'note', text: 'Orice telefon sau calculator conectat la același Wi-Fi poate folosi deck-ul fără cod. Din internet nu se poate accesa, iar configuratorul rămâne doar pe Mac. Recomandat doar pe rețeaua de acasă.' }),
         ]));
-        if (!cfg.security.no_code) box.appendChild(h('div', { class: 'kv' }, [h('span', { text: '3. Cod de asociere:' }), h('div', { class: 'code', text: i.code || '' })]));
+        // codul se vede mereu: și cu „Fără cod”, unele telefoane (ex. prin IPv6 sau altă rețea) îl cer totuși
+        box.appendChild(h('div', { class: 'kv' }, [
+          h('span', { text: cfg.security.no_code ? '3. Cod de asociere (doar dacă telefonul îl cere totuși):' : '3. Cod de asociere:' }),
+          h('div', { class: 'code', text: i.code || '' })]));
         box.appendChild(h('p', { class: 'note', text: 'Telefoane asociate: ' + (i.phones || 0) + '. După asociere, deck-ul se deschide direct de pe ecranul principal al iPhone-ului.' }));
         if (i.mac) {
           var auto = h('div', { class: 'auto' }, [

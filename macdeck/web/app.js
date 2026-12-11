@@ -40,11 +40,24 @@
     document.body.classList.toggle('offline', on);
     $('offline').classList.toggle('hidden', !on);
   }
+  // Când Mac-ul primește o actualizare, telefonul se reîncarcă singur cu fișierele noi
+  // (altfel aplicația de pe ecranul principal rămâne cu versiunea veche până o închizi de tot).
+  var webVersion = null;
+  function newVersion(v) {
+    if (!v) return false;
+    if (webVersion === null) { webVersion = v; return false; }
+    if (v === webVersion) return false;
+    webVersion = v;
+    setTimeout(function () { location.reload(); }, 300);
+    return true;
+  }
+  function checkVersion() { api('/api/config').then(function (d) { newVersion(d && d.version); }).catch(function () {}); }
   function hideBoot() { var b = $('boot'); if (b && !window.__bootErrors.length) b.style.display = 'none'; }
   function boot() {
     clearTimeout(bootTimer);
     api('/api/config').then(function (d) {
       if (!d || !d.config || !d.config.sets) throw new Error('configurație lipsă în răspuns');
+      if (newVersion(d.version)) return;
       cfg = d.config;
       store.set('macdeck.cfg', cfg);   // ultima configurație, pentru afișare când Mac-ul e oprit
       setOffline(false);
@@ -69,13 +82,19 @@
   }
 
   function reloadConfig() {
-    api('/api/config').then(function (d) { cfg = d.config; render(); applyState(d.state); }).catch(function () {});
+    api('/api/config').then(function (d) { if (newVersion(d.version)) return; cfg = d.config; render(); applyState(d.state); }).catch(function () {});
   }
 
   function connect() {
     if (es) es.close();
     es = new EventSource('/api/events?k=' + encodeURIComponent(token));
-    es.onopen = function () { setConn(true); if (offline) boot(); };
+    var first = true;
+    es.onopen = function () {
+      setConn(true);
+      if (offline) boot();
+      else if (!first) checkVersion();   // conexiunea a revenit (ex. serverul a repornit după actualizare)
+      first = false;
+    };
     es.onerror = function () {
       setConn(false);
       // dacă reconectarea nu reușește în câteva secunde, intrăm în modul offline și reîncercăm
@@ -548,7 +567,7 @@
   }
   document.addEventListener('pointerdown', function () { if (!wake) keepAwake(); }, true);
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible') { keepAwake(); if (!es || es.readyState === 2) boot(); }
+    if (document.visibilityState === 'visible') { keepAwake(); if (!es || es.readyState === 2) boot(); else checkVersion(); }
   });
 
   // ---------------------------------------------------------------- mod repaus + pixel shift (protecție OLED)

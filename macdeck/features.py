@@ -94,7 +94,7 @@ def _bin(paths):
 def osa_file_safe(name):
     try:
         return osa_file(name, timeout=4)
-    except RuntimeError:
+    except (RuntimeError, subprocess.TimeoutExpired):
         return ""
 
 
@@ -216,8 +216,11 @@ class Features:
 
     def _fast_loop(self):
         while True:
-            time.sleep(2)
-            if not self._active() or SIM:
+            # Meet / Spotify au nevoie de reacție rapidă doar când sunt deschise în Chrome;
+            # altfel întrebăm Chrome-ul mai rar, ca să nu-l încărcăm degeaba.
+            busy = self.live.get("meet_call") or self.live.get("spotify")
+            time.sleep(2 if busy else 4)
+            if not self._active() or SIM or not chrome.running():
                 continue
             try:
                 self._watch_chrome()
